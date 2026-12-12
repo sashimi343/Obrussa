@@ -236,6 +236,11 @@ public sealed class StaticCheckTests : IDisposable
                 public Constructor() { var dependency = repo.Object; sut = new Service(dependency); }
                 [Fact] public void A() => Assert.Equal("a", repo.Object.Name);
             }
+            public class SameNames
+            {
+                private void Helper() { var dep = new RealRepo(); Consume(dep); var repo = new Mock<IRepo>(); Consume(repo.Object); }
+                [Fact] public void A() { var repo = new Mock<IRepo>(); var dep = repo.Object; Assert.Equal("a", dep.Name); }
+            }
             """);
 
         Assert.Equal([
@@ -244,6 +249,7 @@ public sealed class StaticCheckTests : IDisposable
             "tests/Lib.Tests/T.cs:13  T.MemberName: Assert.Equal(\"a\", m.Object.Name)",
             "tests/Lib.Tests/T.cs:14  T.Fluent: expected.Should().Be(repo.Name)",
             "tests/Lib.Tests/T.cs:14  T.Fluent: Assert.Equal(\"a\", repo.Name)",
+            "tests/Lib.Tests/T.cs:26  SameNames.A: Assert.Equal(\"a\", dep.Name)",
         ], Findings("TautologicalAssertion"));
     }
 

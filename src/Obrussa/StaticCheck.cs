@@ -291,14 +291,17 @@ internal static class StaticCheck
         }
 
         // the state at the current position of Walk: mock or alias name -> the mocks its value comes from, and names whose
-        // values may come from code under test; ever keeps every alias of every scope for the escape scan
+        // values may come from code under test. A field mock is identified by its name, a mock created in a member by its
+        // name and position, so that same-named locals of different members never meet (a field mock reassigned in a
+        // constructor keeps its name in ever). Walk returns every alias the
+        // scope ever had, for the escape scan
         var source = fieldSource;
         var real = fieldReal;
-        var ever = new Dictionary<string, string[]>(fieldSource);
-        void Walk(SyntaxNode scope, Action<InvocationExpressionSyntax>? visit)
+        Dictionary<string, string[]> Walk(SyntaxNode scope, Action<InvocationExpressionSyntax>? visit)
         {
             source = new(fieldSource);
             real = new(fieldReal);
+            var ever = new Dictionary<string, string[]>(fieldSource);
             // parameters (theory data, helper arguments) may come from code under test
             real.UnionWith((scope as BaseMethodDeclarationSyntax)?.ParameterList.Parameters.Select(p => p.Identifier.Text) ?? []);
             foreach (var node in scope.DescendantNodes())
@@ -315,7 +318,7 @@ internal static class StaticCheck
                     // the value is judged with the state before the assignment
                     var isMock = IsMock(name, value, type);
                     var isReal = !isMock && value is not null && IsReal(value);
-                    string[] mocks = isMock ? [name] : isReal || value is null ? [] : MocksIn(value);
+                    string[] mocks = isMock ? [$"{name}@{node.SpanStart}"] : isReal || value is null ? [] : MocksIn(value);
                     source.Remove(name);
                     real.Remove(name);
                     if (mocks.Length > 0)
@@ -333,18 +336,19 @@ internal static class StaticCheck
                     visit(i);
                 }
             }
+            return ever;
         }
 
+        var escaped = new HashSet<string>();
         foreach (var scope in scopes)
         {
-            Walk(scope, null);
-        }
-        var escaped = new HashSet<string>();
-        foreach (var id in scopes.SelectMany(s => s.DescendantNodes().OfType<IdentifierNameSyntax>()))
-        {
-            if (ever.TryGetValue(id.Identifier.Text, out var m) && IsRootName(id) && Escapes(id, ever))
+            var ever = Walk(scope, null);
+            foreach (var id in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
             {
-                escaped.UnionWith(m);
+                if (ever.TryGetValue(id.Identifier.Text, out var m) && IsRootName(id) && Escapes(id, ever))
+                {
+                    escaped.UnionWith(m);
+                }
             }
         }
 
