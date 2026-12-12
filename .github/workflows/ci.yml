@@ -114,12 +114,13 @@ jobs:
           fetch-depth: 2
 
       # The checkout of a pull request is the merge commit, whose first parent is the base branch
+      # Not grep -q: exiting at the first match can kill git diff with SIGPIPE, which fails the condition under pipefail
       - name: Check whether the plugin changed
         id: changes
         shell: bash
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ] \
-            || git diff --name-only --no-renames HEAD^1 HEAD | grep -qE '^(\.claude-plugin|plugins)/'; then
+            || git diff --name-only --no-renames HEAD^1 HEAD | grep -E '^(\.claude-plugin|plugins)/' > /dev/null; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
