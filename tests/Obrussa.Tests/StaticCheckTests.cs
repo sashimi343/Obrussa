@@ -109,9 +109,13 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("var repo = new Mock<IRepo>(); repo.Setup(r => r.Get(1)).Returns(\"a\");", "Assert.Equal(\"a\", repo.Object.Get(1))")]
     [InlineData("Mock<IRepo> repo = new(); var o = repo.Object; var result = o.Get(1);", "Assert.Equal(\"a\", result)")]
     [InlineData("var repo = new Mock<IRepo>(); var expected = \"a\";", "Assert.Equal(expected, repo.Object.Get(1))")]
+    [InlineData("var repo = new Moq.Mock<IRepo>();", "Assert.True(repo.Object.Name == \"a\")")]
+    [InlineData("Moq.Mock<IRepo> repo = new(); var ok = repo.Object.Name == \"a\";", "Assert.True(ok)")]
+    [InlineData("var repo = Mock.Of<IRepo>(); Moq.Mock.Get(repo).Setup(r => r.Get(1)).Returns(\"a\");", "Assert.Equal(\"a\", repo.Get(1))")]
     [InlineData("var repo = Mock.Of<IRepo>(r => r.Name == \"a\");", "repo.Name.Should().Be(\"a\")")]
     [InlineData("var calc = Substitute.For<ICalc>(); calc.Add(1, 2).Returns(3);", "calc.Add(1, 2).ShouldBe(3)")]
     [InlineData("var fake = A.Fake<IRepo>(); A.CallTo(() => fake.Get(1)).Throws<System.Exception>();", "Assert.Throws<System.Exception>(() => fake.Get(1))")]
+    [InlineData("var fake = A.Fake<IRepo>();", "Assert.Throws<System.Exception>(() => { fake.Run(); })")]
     public void Reports_an_assertion_on_what_a_mock_was_set_up_to_return(string arrange, string assertion)
     {
         Test($"[Fact] public void A() {{ {arrange} {assertion}; }}");
@@ -126,6 +130,8 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("var sut = new Service(); sut.Repo = repo.Object;")]
     [InlineData("var sut = new Service { Repo = repo.Object };")]
     [InlineData("var sut = new Service(new[] { repo.Object });")]
+    [InlineData("var dep = repo.Object; Run(dep); dep = null;")]
+    [InlineData("var other = new Mock<IRepo>(); var dep = repo.Object; Run(dep); dep = other.Object;")]
     public void Accepts_an_assertion_on_a_mock_that_reaches_other_code(string act)
     {
         Test($$"""[Fact] public void A() { var repo = new Mock<IRepo>(); repo.SetupProperty(r => r.Name); {{act}} Assert.Equal("a", repo.Object.Name); }""");
@@ -140,6 +146,11 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("Assert.Equal(repo.Object.Get(1), sut.Name)")]
     [InlineData("repo.Object.Get(1).Should().Be(Compute())")]
     [InlineData("var other = new Mock<IRepo>(); Run(other.Object); Assert.Equal(repo.Object.Get(1), other.Object.Get(1))")]
+    [InlineData("var actual = repo.Object.Get(Compute()); Assert.Equal(\"a\", actual)")]
+    [InlineData("var service = new Service(); Assert.Equal(repo.Object.Name, service.Name)")]
+    [InlineData("Assert.Equal(\"a\", repo.Received(1).Get(1))")]
+    // a local that no longer holds a mock value
+    [InlineData("var name = repo.Object.Name; name = \"b\"; Assert.Equal(\"b\", name)")]
     // interactions are verified, not values
     [InlineData("repo.Verify(r => r.Get(1))")]
     [InlineData("repo.Object.Received().Get(1)")]
@@ -183,6 +194,12 @@ public sealed class StaticCheckTests : IDisposable
                 [Fact] public void B() => new Service(repo).Run();
                 [Fact] public void C() => Assert.Equal("a", Property.Name);
                 [Fact] public void D() => Assert.Equal("a", assigned.Name);
+            }
+            public class MemberOfSut
+            {
+                private readonly Service sut = new();
+                public MemberOfSut() { sut.Repo = Substitute.For<IRepo>(); }
+                [Fact] public void A() => Assert.Equal(1, sut.Calculate());
             }
             """);
 
