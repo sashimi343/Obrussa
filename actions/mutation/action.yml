@@ -52,6 +52,8 @@ runs:
         $settings = ($json | Select-Object -Last 1 | ConvertFrom-Json)[0]
         $strykerConfig = [IO.Path]::GetFullPath($env:STRYKER_CONFIG)
         $testDir = Join-Path $env:ROOT $settings.testDir
+        # Set before the build and Stryker, so that the logs can be uploaded when they fail
+        "report-dir=$(Join-Path $testDir StrykerOutput)" >> $env:GITHUB_OUTPUT
 
         Push-Location $testDir
         # Build the test projects first: on a fresh checkout, Stryker's analysis of several test projects
@@ -64,8 +66,6 @@ runs:
         dotnet dotnet-stryker -f $strykerConfig --project "$($settings.name).csproj" @testProjects
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         Pop-Location
-
-        "report-dir=$(Join-Path $testDir StrykerOutput)" >> $env:GITHUB_OUTPUT
 
     - name: Check mutation score
       shell: pwsh

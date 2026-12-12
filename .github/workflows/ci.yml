@@ -165,6 +165,7 @@ jobs:
         with:
           name: mutation
           path: ${{ steps.mutation.outputs.report-dir }}
+          if-no-files-found: ignore
 
   # The only required status check of the main branch ruleset
   check-success:
