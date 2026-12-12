@@ -30,6 +30,8 @@ internal static partial class SourceFiles
 /// <item>Sleep: Thread.Sleep / Task.Delay in test code</item>
 /// <item>ConditionalLogic: if / for / foreach / while / do / switch in a test body (lambdas and local functions excluded)</item>
 /// <item>Skipped: a test with Skip = ...</item>
+/// <item>TautologicalAssertion: an assertion on a value from a mock (Moq / NSubstitute / FakeItEasy) that reaches
+/// no code under test, i.e. it only checks what the mock was set up to return</item>
 /// <item>DiagnosticNoPositive: a diagnostic ID of a DiagnosticAnalyzer that no test of that analyzer references</item>
 /// <item>AnalyzerNoNegative: a DiagnosticAnalyzer without a test that references no diagnostic ID</item>
 /// <item>CodeFixUntested: a CodeFixProvider whose name no test references</item>
@@ -122,6 +124,11 @@ internal static class StaticCheck
                 if (m.AttributeLists.SelectMany(a => a.Attributes).SelectMany(a => a.ArgumentList?.Arguments ?? default).Any(a => a.NameEquals?.Name.Identifier.Text == "Skip"))
                 {
                     findings.Add(new("Skipped", Loc(m), name));
+                }
+
+                foreach (var a in TautologicalAssertions(m))
+                {
+                    findings.Add(new("TautologicalAssertion", Loc(a), $"{name}: {string.Join(' ', a.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}"));
                 }
             }
 
@@ -223,6 +230,247 @@ internal static class StaticCheck
         i.Expression is MemberAccessExpressionSyntax { Expression: var receiver } && receiver.ToString().EndsWith("Assert", StringComparison.Ordinal)
         || InvokedName(i) is { } n && (n.StartsWith("Verify", StringComparison.Ordinal) || n.StartsWith("Assert", StringComparison.Ordinal)
             || n.StartsWith("Should", StringComparison.Ordinal) || n.StartsWith("Received", StringComparison.Ordinal) || n == "RunAsync");
+
+    // Assertions whose values come only from mocks (and constants), where those mocks reach nothing but the mocking API
+    // and assertions: no code under test runs between the setup and the assertion.
+    // Mocks: locals of the test and fields / properties of its class; aliases are followed through simple assignments
+    // in statement order, and each assertion is judged with the aliases at its position.
+    private static List<InvocationExpressionSyntax> TautologicalAssertions(MethodDeclarationSyntax test)
+    {
+        var members = (test.Parent as TypeDeclarationSyntax)?.Members ?? default;
+        // the test and the members that run for it: constructors, initializers and helpers, but not other tests
+        var scopes = members.Where(m => m is not MethodDeclarationSyntax x || !IsTest(x)).Append(test).Distinct().ToList();
+
+        // Moq mocks with CallBase run the real code of unconfigured members
+        var callBase = scopes.SelectMany(s => s.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            .Select(a => a.Left is MemberAccessExpressionSyntax { Name.Identifier.Text: "CallBase" } ma ? Root(ma.Expression) : null)
+            .OfType<string>().ToHashSet();
+        bool IsMock(string name, ExpressionSyntax? value, TypeSyntax? type) =>
+            (IsMockType(type) || IsMockCreation(value)) && !callBase.Contains(name)
+            && !(value is BaseObjectCreationExpressionSyntax { Initializer: { } init }
+                && init.Expressions.Any(e => e is AssignmentExpressionSyntax { Left: IdentifierNameSyntax { Identifier.Text: "CallBase" } }));
+
+        var fieldSource = new Dictionary<string, string[]>();
+        var fieldReal = new HashSet<string>(); // fields whose values may come from code under test
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case FieldDeclarationSyntax f when !f.Modifiers.Any(SyntaxKind.ConstKeyword):
+                    foreach (var v in f.Declaration.Variables)
+                    {
+                        Field(v.Identifier.Text, IsMock(v.Identifier.Text, v.Initializer?.Value, f.Declaration.Type));
+                    }
+                    break;
+                case PropertyDeclarationSyntax p:
+                    Field(p.Identifier.Text, IsMock(p.Identifier.Text, p.Initializer?.Value, p.Type));
+                    break;
+                case ConstructorDeclarationSyntax c:
+                    // only the field itself (repo = ... / this.repo = ...), not a member of another field (sut.Repo = ...)
+                    foreach (var a in c.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                    {
+                        if (AssignedName(a.Left) is { } n && IsMock(n, a.Right, null))
+                        {
+                            Field(n, true);
+                        }
+                    }
+                    break;
+            }
+        }
+        void Field(string name, bool mock)
+        {
+            if (mock)
+            {
+                fieldSource[name] = [name];
+                fieldReal.Remove(name);
+            }
+            else if (!fieldSource.ContainsKey(name))
+            {
+                fieldReal.Add(name);
+            }
+        }
+
+        // the state at the current position of Walk: mock or alias name -> the mocks its value comes from, and names whose
+        // values may come from code under test. A field mock is identified by its name, a mock created in a member by its
+        // name and position, so that same-named locals of different members never meet (a field mock reassigned in a
+        // constructor keeps its name in ever). Walk returns every alias the
+        // scope ever had, for the escape scan
+        var source = fieldSource;
+        var real = fieldReal;
+        Dictionary<string, string[]> Walk(SyntaxNode scope, Action<InvocationExpressionSyntax>? visit)
+        {
+            source = new(fieldSource);
+            real = new(fieldReal);
+            var ever = new Dictionary<string, string[]>(fieldSource);
+            // parameters (theory data, helper arguments) may come from code under test
+            real.UnionWith((scope as BaseMethodDeclarationSyntax)?.ParameterList.Parameters.Select(p => p.Identifier.Text) ?? []);
+            foreach (var node in scope.DescendantNodes())
+            {
+                var (name, value, type) = node switch
+                {
+                    VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax d } v => (v.Identifier.Text, v.Initializer?.Value, d.Type),
+                    AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Parent: not InitializerExpressionSyntax } a
+                        => (AssignedName(a.Left), a.Right, null),
+                    _ => (null, null, null),
+                };
+                if (name is not null)
+                {
+                    // the value is judged with the state before the assignment
+                    var isMock = IsMock(name, value, type);
+                    var isReal = !isMock && value is not null && IsReal(value);
+                    string[] mocks = isMock ? [$"{name}@{node.SpanStart}"] : isReal || value is null ? [] : MocksIn(value);
+                    source.Remove(name);
+                    real.Remove(name);
+                    if (mocks.Length > 0)
+                    {
+                        source[name] = mocks;
+                        ever[name] = [.. mocks.Union(ever.GetValueOrDefault(name) ?? [])];
+                    }
+                    else if (isReal)
+                    {
+                        real.Add(name);
+                    }
+                }
+                if (visit is not null && node is InvocationExpressionSyntax i)
+                {
+                    visit(i);
+                }
+            }
+            return ever;
+        }
+
+        var escaped = new HashSet<string>();
+        foreach (var scope in scopes)
+        {
+            var ever = Walk(scope, null);
+            foreach (var id in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (ever.TryGetValue(id.Identifier.Text, out var m) && IsRootName(id) && Escapes(id, ever))
+                {
+                    escaped.UnionWith(m);
+                }
+            }
+        }
+
+        var result = new List<InvocationExpressionSyntax>();
+        Walk(test, assertion =>
+        {
+            if (!IsAssertion(assertion) || IsInteractionCheck(assertion))
+            {
+                return;
+            }
+
+            var top = assertion;
+            var values = assertion.ArgumentList.Arguments.Select(a => a.Expression).ToList();
+            // Should* (FluentAssertions / Shouldly): the receiver is the actual value; chained calls carry the expected ones
+            if (assertion.Expression is MemberAccessExpressionSyntax { Expression: var receiver } && !receiver.ToString().EndsWith("Assert", StringComparison.Ordinal))
+            {
+                values.Add(receiver);
+                while (top.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax outer })
+                {
+                    top = outer;
+                    values.AddRange(outer.ArgumentList.Arguments.Select(a => a.Expression));
+                }
+            }
+
+            var mocks = values.SelectMany(MocksIn).ToList();
+            if (mocks.Count > 0 && !mocks.Any(escaped.Contains) && !values.Any(IsReal))
+            {
+                result.Add(top);
+            }
+        });
+        return result;
+
+        // the mocks whose values an expression reads (repo.Object.Name == "a", () => { fake.Run(); }, ...)
+        string[] MocksIn(ExpressionSyntax e) =>
+            [.. e.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Where(IsRootName)
+                .SelectMany(id => source.GetValueOrDefault(id.Identifier.Text) ?? []).Distinct()];
+
+        // runs something other than a mock (an interaction check such as Received(1) counts), creates an object,
+        // or reads a value that may come from code under test
+        bool IsReal(ExpressionSyntax e) => e.DescendantNodesAndSelf().Any(n => n switch
+        {
+            InvocationExpressionSyntax i => IsInteractionCheck(i) || !(Root(i) is { } r && source.ContainsKey(r)),
+            BaseObjectCreationExpressionSyntax o => !IsMockCreation(o),
+            IdentifierNameSyntax id => real.Contains(id.Identifier.Text) && IsRootName(id),
+            _ => false,
+        });
+    }
+
+    // the field or local an assignment replaces: x = ... or this.x = ...
+    private static string? AssignedName(ExpressionSyntax left) => left switch
+    {
+        IdentifierNameSyntax x => x.Identifier.Text,
+        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } x => x.Name.Identifier.Text,
+        _ => null,
+    };
+
+    // Verify* (Moq), Received* / DidNotReceive* (NSubstitute): they check calls, not values
+    private static bool IsInteractionCheck(InvocationExpressionSyntax i) =>
+        InvokedName(i) is { } n && (n.StartsWith("Verify", StringComparison.Ordinal) || n.StartsWith("Received", StringComparison.Ordinal)
+            || n.StartsWith("DidNotReceive", StringComparison.Ordinal));
+
+    // not the member name of x.Name (but this.Name is)
+    private static bool IsRootName(IdentifierNameSyntax id) =>
+        !(id.Parent is MemberAccessExpressionSyntax ma && ma.Name == id && ma.Expression is not ThisExpressionSyntax);
+
+    // a mock reaches other code when it is passed as an argument (except to the mocking API and assertions),
+    // assigned to a member or put in an initializer; the mocking API passes the mock on (new Service(Mock.Get(repo).Object))
+    private static bool Escapes(IdentifierNameSyntax id, IReadOnlyDictionary<string, string[]> mocks)
+    {
+        for (SyntaxNode n = id; n.Parent is { } parent and not MemberDeclarationSyntax; n = parent)
+        {
+            switch (parent)
+            {
+                case ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax i } when IsMockApi(i, mocks):
+                    continue;
+                case ArgumentSyntax { Parent.Parent: var call }:
+                    // an assertion, including the terminal calls of a Should() chain (expected.Should().Be(repo.Object.Name))
+                    return call is not InvocationExpressionSyntax c
+                        || !IsAssertion(c) && !(c.Expression is MemberAccessExpressionSyntax ma
+                            && ma.Expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(IsAssertion));
+                case AssignmentExpressionSyntax a when a.Right == n:
+                    return a.Left is not IdentifierNameSyntax || a.Parent is InitializerExpressionSyntax;
+                case InitializerExpressionSyntax:
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // calls on a mock, FakeItEasy's A.CallTo(...) and Moq's Mock.Get(...)
+    private static bool IsMockApi(InvocationExpressionSyntax i, IReadOnlyDictionary<string, string[]> mocks) =>
+        Root(i) is { } r && (mocks.ContainsKey(r) || r == "A")
+        || i.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "Get" } ma && ma.Expression.ToString().Split('.')[^1] == "Mock";
+
+    // the leftmost name of an expression such as repo.Object.Get(1) (repo) or this.repo.Object (repo)
+    private static string? Root(ExpressionSyntax e) => e switch
+    {
+        SimpleNameSyntax s => s.Identifier.Text,
+        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma => ma.Name.Identifier.Text,
+        MemberAccessExpressionSyntax ma => Root(ma.Expression),
+        InvocationExpressionSyntax i => Root(i.Expression),
+        ElementAccessExpressionSyntax x => Root(x.Expression),
+        ConditionalAccessExpressionSyntax c => Root(c.Expression),
+        ParenthesizedExpressionSyntax p => Root(p.Expression),
+        CastExpressionSyntax c => Root(c.Expression),
+        AwaitExpressionSyntax a => Root(a.Expression),
+        PostfixUnaryExpressionSyntax p => Root(p.Operand),
+        _ => null,
+    };
+
+    // Moq: new Mock<T>(), Mock.Of<T>(); NSubstitute: Substitute.For<T>() (partial substitutes run real code); FakeItEasy: A.Fake<T>()
+    private static bool IsMockCreation(ExpressionSyntax? e) => e switch
+    {
+        ObjectCreationExpressionSyntax o => IsMockType(o.Type),
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax g } ma } =>
+            (ma.Expression.ToString().Split('.')[^1], g.Identifier.Text) is ("Mock", "Of") or ("Substitute", "For") or ("A", "Fake"),
+        _ => false,
+    };
+
+    // Mock<T> or Moq.Mock<T>
+    private static bool IsMockType(TypeSyntax? t) =>
+        (t is QualifiedNameSyntax q ? q.Right : t) is GenericNameSyntax { Identifier.Text: "Mock" };
 
     private static bool Derives(ClassDeclarationSyntax c, string baseName) =>
         c.BaseList?.Types.Any(t => t.Type.ToString().EndsWith(baseName, StringComparison.Ordinal)) == true;

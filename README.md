@@ -19,7 +19,7 @@ Obrussa provides three things:
 
 | Command | What it checks | Input |
 |---|---|---|
-| `obrussa check` | Detects tests without assertions, skipped tests (`Skip`), tests that use `Thread.Sleep` / `Task.Delay`, control statements such as `if` and `for` in test methods, public types that no test references, and analyzer diagnostic IDs and code fixes without tests | Source files (no build needed) |
+| `obrussa check` | Detects tests without assertions, skipped tests (`Skip`), tests that use `Thread.Sleep` / `Task.Delay`, control statements such as `if` and `for` in test methods, assertions that only check what a mock (Moq, NSubstitute, FakeItEasy) was set up to return without passing the mock to the code under test, public types that no test references, and analyzer diagnostic IDs and code fixes without tests | Source files (no build needed) |
 | `obrussa coverage` | Compares the branch coverage of each project under `src` with its threshold. A project missing from the coverage results fails | ReportGenerator `Summary.json` |
 | `obrussa mutation` | Compares the mutation score of each project with its threshold. These mutants are left out of the score (the score before leaving them out is shown too):<br>・`ConfigureAwait(false)` changed to `true` (tests have no synchronization context, so the behavior does not change)<br>・Mutants in static initializers (Stryker cannot activate them) | Stryker.NET JSON reports |
 | `obrussa matrix` | Prints the projects and their settings as JSON (e.g. to build a CI matrix) | `obrussa.json` |

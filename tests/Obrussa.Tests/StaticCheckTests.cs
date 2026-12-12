@@ -105,6 +105,154 @@ public sealed class StaticCheckTests : IDisposable
         Assert.Equal(2, Findings("Sleep").Count);
     }
 
+    [Theory]
+    [InlineData("var repo = new Mock<IRepo>(); repo.Setup(r => r.Get(1)).Returns(\"a\");", "Assert.Equal(\"a\", repo.Object.Get(1))")]
+    [InlineData("Mock<IRepo> repo = new(); var o = repo.Object; var result = o.Get(1);", "Assert.Equal(\"a\", result)")]
+    [InlineData("var repo = new Mock<IRepo>(); var expected = \"a\";", "Assert.Equal(expected, repo.Object.Get(1))")]
+    [InlineData("var repo = new Moq.Mock<IRepo>();", "Assert.True(repo.Object.Name == \"a\")")]
+    [InlineData("Moq.Mock<IRepo> repo = new(); var ok = repo.Object.Name == \"a\";", "Assert.True(ok)")]
+    [InlineData("var repo = Mock.Of<IRepo>(); Moq.Mock.Get(repo).Setup(r => r.Get(1)).Returns(\"a\");", "Assert.Equal(\"a\", repo.Get(1))")]
+    [InlineData("var repo = Mock.Of<IRepo>(r => r.Name == \"a\");", "repo.Name.Should().Be(\"a\")")]
+    [InlineData("var calc = Substitute.For<ICalc>(); calc.Add(1, 2).Returns(3);", "calc.Add(1, 2).ShouldBe(3)")]
+    [InlineData("var fake = A.Fake<IRepo>(); A.CallTo(() => fake.Get(1)).Throws<System.Exception>();", "Assert.Throws<System.Exception>(() => fake.Get(1))")]
+    [InlineData("var fake = A.Fake<IRepo>();", "Assert.Throws<System.Exception>(() => { fake.Run(); })")]
+    public void Reports_an_assertion_on_what_a_mock_was_set_up_to_return(string arrange, string assertion)
+    {
+        Test($"[Fact] public void A() {{ {arrange} {assertion}; }}");
+
+        Assert.Equal([$"tests/Lib.Tests/SampleTests.cs:3  SampleTests.A: {assertion}"], Findings("TautologicalAssertion"));
+    }
+
+    [Theory]
+    // the mock reaches the code under test: as an argument, through a member or an initializer, or in a helper
+    [InlineData("var sut = new Service(repo.Object);")]
+    [InlineData("Run(repo.Object);")]
+    [InlineData("var sut = new Service(); sut.Repo = repo.Object;")]
+    [InlineData("var sut = new Service { Repo = repo.Object };")]
+    [InlineData("var sut = new Service(new[] { repo.Object });")]
+    [InlineData("var dep = repo.Object; Run(dep); dep = null;")]
+    [InlineData("var other = new Mock<IRepo>(); var dep = repo.Object; Run(dep); dep = other.Object;")]
+    public void Accepts_an_assertion_on_a_mock_that_reaches_other_code(string act)
+    {
+        Test($$"""[Fact] public void A() { var repo = new Mock<IRepo>(); repo.SetupProperty(r => r.Name); {{act}} Assert.Equal("a", repo.Object.Name); }""");
+
+        Assert.Empty(Findings("TautologicalAssertion"));
+    }
+
+    [Theory]
+    // a value from the code under test, directly or through a local or a field
+    [InlineData("Assert.Equal(repo.Object.Get(1), new Service().Get(1))")]
+    [InlineData("var expected = repo.Object.Get(1); var actual = Compute(); Assert.Equal(expected, actual)")]
+    [InlineData("Assert.Equal(repo.Object.Get(1), sut.Name)")]
+    [InlineData("repo.Object.Get(1).Should().Be(Compute())")]
+    [InlineData("var other = new Mock<IRepo>(); Run(other.Object); Assert.Equal(repo.Object.Get(1), other.Object.Get(1))")]
+    [InlineData("var actual = repo.Object.Get(Compute()); Assert.Equal(\"a\", actual)")]
+    [InlineData("var service = new Service(); Assert.Equal(repo.Object.Name, service.Name)")]
+    [InlineData("Assert.Equal(\"a\", repo.Received(1).Get(1))")]
+    // a local that no longer holds a mock value
+    [InlineData("var name = repo.Object.Name; name = \"b\"; Assert.Equal(\"b\", name)")]
+    // interactions are verified, not values
+    [InlineData("repo.Verify(r => r.Get(1))")]
+    [InlineData("repo.Object.Received().Get(1)")]
+    public void Accepts_an_assertion_that_also_checks_code_under_test(string statements)
+    {
+        Test($$"""
+            private readonly Service sut = new();
+            [Fact] public void A() { var repo = new Mock<IRepo>(); {{statements}}; }
+            """);
+
+        Assert.Empty(Findings("TautologicalAssertion"));
+    }
+
+    [Fact]
+    public void Follows_field_mocks_into_constructors_and_helpers_but_not_into_other_tests()
+    {
+        repo.Write("src/Lib/Empty.cs", "").Write("tests/Lib.Tests/T.cs", """
+            public class Passed
+            {
+                private readonly Mock<IRepo> repo = new();
+                private readonly Service sut;
+                public Passed() => sut = new Service(repo.Object);
+                [Fact] public void A() => Assert.Equal("a", repo.Object.Name);
+            }
+            public class Helper
+            {
+                private readonly IRepo repo;
+                private const string Expected = "a";
+                public Helper() { repo = Substitute.For<IRepo>(); }
+                private Service Create() => new(this.repo);
+                [Fact] public void A() => Assert.Equal(Expected, repo.Name);
+            }
+            public class NotPassed
+            {
+                private readonly IRepo repo = A.Fake<IRepo>();
+                private IRepo Property { get; } = Substitute.For<IRepo>();
+                private readonly IRepo assigned;
+                private string Name { get; } = "a";
+                public NotPassed() => assigned = A.Fake<IRepo>();
+                [Fact] public void A() => Assert.Equal("a", this.repo.Name);
+                [Fact] public void B() => new Service(repo).Run();
+                [Fact] public void C() => Assert.Equal("a", Property.Name);
+                [Fact] public void D() => Assert.Equal("a", assigned.Name);
+            }
+            public class MemberOfSut
+            {
+                private readonly Service sut = new();
+                public MemberOfSut() { sut.Repo = Substitute.For<IRepo>(); }
+                [Fact] public void A() => Assert.Equal(1, sut.Calculate());
+            }
+            """);
+
+        Assert.Equal([
+            "tests/Lib.Tests/T.cs:23  NotPassed.A: Assert.Equal(\"a\", this.repo.Name)",
+            "tests/Lib.Tests/T.cs:25  NotPassed.C: Assert.Equal(\"a\", Property.Name)",
+            "tests/Lib.Tests/T.cs:26  NotPassed.D: Assert.Equal(\"a\", assigned.Name)",
+        ], Findings("TautologicalAssertion"));
+    }
+
+    [Fact]
+    public void Judges_each_assertion_with_the_values_at_its_position()
+    {
+        repo.Write("src/Lib/Empty.cs", "").Write("tests/Lib.Tests/T.cs", """
+            public class T
+            {
+                private IRepo repo = Substitute.For<IRepo>();
+                [Theory] public void Parameter(Service actual) { var m = new Mock<IRepo>(); Assert.Equal(m.Object.Name, actual.Name); }
+                [Fact] public void ThisField() { this.repo = new RealRepo(); Assert.Equal("a", this.repo.Get(1)); }
+                [Fact] public void CallBase() { var m = new Mock<Service> { CallBase = true }; Assert.Equal(1, m.Object.Calculate()); }
+                [Fact] public void CallBaseLater() { var m = new Mock<Service>(); m.CallBase = true; Assert.Equal(1, m.Object.Calculate()); }
+                [Fact] public void Before() { var value = "a"; Assert.Equal("a", value); value = repo.Name; }
+                [Fact] public void DidNotReceive() => Assert.Equal(0, repo.DidNotReceive().Get(1));
+                [Fact] public void ThroughMockGet() { var m = Mock.Of<IRepo>(); var sut = new Service(Mock.Get(m).Object); Assert.Equal("a", m.Name); }
+                [Fact] public void Overwritten() { var actual = Compute(); actual = repo.Name; Assert.Equal("a", actual); }
+                [Fact] public void After() { var value = repo.Name; Assert.Equal("a", value); value = Compute(); }
+                [Fact] public void MemberName() { var m = new Mock<IRepo>(); Consume(other.m); Assert.Equal("a", m.Object.Name); }
+                [Fact] public void Fluent() { var expected = "a"; expected.Should().Be(repo.Name); Compute().Should().Be(repo.Name); Assert.Equal("a", repo.Name); }
+            }
+            public class Constructor
+            {
+                private readonly Mock<IRepo> repo = new();
+                private readonly Service sut;
+                public Constructor() { var dependency = repo.Object; sut = new Service(dependency); }
+                [Fact] public void A() => Assert.Equal("a", repo.Object.Name);
+            }
+            public class SameNames
+            {
+                private void Helper() { var dep = new RealRepo(); Consume(dep); var repo = new Mock<IRepo>(); Consume(repo.Object); }
+                [Fact] public void A() { var repo = new Mock<IRepo>(); var dep = repo.Object; Assert.Equal("a", dep.Name); }
+            }
+            """);
+
+        Assert.Equal([
+            "tests/Lib.Tests/T.cs:11  T.Overwritten: Assert.Equal(\"a\", actual)",
+            "tests/Lib.Tests/T.cs:12  T.After: Assert.Equal(\"a\", value)",
+            "tests/Lib.Tests/T.cs:13  T.MemberName: Assert.Equal(\"a\", m.Object.Name)",
+            "tests/Lib.Tests/T.cs:14  T.Fluent: expected.Should().Be(repo.Name)",
+            "tests/Lib.Tests/T.cs:14  T.Fluent: Assert.Equal(\"a\", repo.Name)",
+            "tests/Lib.Tests/T.cs:26  SameNames.A: Assert.Equal(\"a\", dep.Name)",
+        ], Findings("TautologicalAssertion"));
+    }
+
     [Fact]
     public void Reports_public_types_that_no_test_references()
     {

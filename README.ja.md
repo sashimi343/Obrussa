@@ -19,7 +19,7 @@
 
 | コマンド | 検査する内容 | 入力 |
 |---|---|---|
-| `obrussa check` | アサーションのないテスト、`Skip` されたテスト、`Thread.Sleep` / `Task.Delay` を使うテスト、テストメソッド内の `if` や `for` などの制御文、どのテストからも参照されない public 型、テストのないアナライザの診断 ID とコード修正を検出する | ソースファイル（ビルド不要） |
+| `obrussa check` | アサーションのないテスト、`Skip` されたテスト、`Thread.Sleep` / `Task.Delay` を使うテスト、テストメソッド内の `if` や `for` などの制御文、モック（Moq、NSubstitute、FakeItEasy）をテスト対象に渡さずにモックの設定値だけを確かめるアサーション、どのテストからも参照されない public 型、テストのないアナライザの診断 ID とコード修正を検出する | ソースファイル（ビルド不要） |
 | `obrussa coverage` | `src` 配下の各プロジェクトの分岐カバレッジを閾値と比べる。計測結果に含まれないプロジェクトは不合格にする | ReportGenerator の `Summary.json` |
 | `obrussa mutation` | プロジェクトごとのミューテーションスコアを閾値と比べる。次のミュータントはスコアの計算から除く（除く前のスコアも表示する）<br>・`ConfigureAwait(false)` を `true` にしたもの（テストでは同期コンテキストがなく、動作が変わらない）<br>・static 初期化子の中のもの（Stryker が変異を有効にできない） | Stryker.NET の JSON レポート |
 | `obrussa matrix` | プロジェクトとその設定を JSON で出力する（CI の matrix を作るときなどに使う） | `obrussa.json` |
