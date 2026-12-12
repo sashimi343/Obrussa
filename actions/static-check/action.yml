@@ -1,5 +1,5 @@
 name: Obrussa static check
-description: Static checks of xUnit tests (no assertion, Skip, Sleep, conditional logic, untested public types and diagnostics). Fails on any finding.
+description: Static checks of xUnit tests (no assertion, Skip, fixed delays, conditional logic, untested public types and diagnostics). Fails on any finding.
 
 inputs:
   root:

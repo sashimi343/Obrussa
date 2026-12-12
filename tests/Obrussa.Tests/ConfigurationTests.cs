@@ -28,7 +28,7 @@ public sealed class ConfigurationTests : IDisposable
               "src": "lib",
               "tests": "spec/",
               "defaults": { "mutationScore": 60 },
-              "ignore": ["Pack"],
+              "ignoreProjects": ["Pack"],
               "projects": { "B": { "testDir": "Shared.Tests", "testProjects": ["x.csproj"], "branchCoverage": 50 }, },
             }
             """);
@@ -52,8 +52,11 @@ public sealed class ConfigurationTests : IDisposable
     [Theory]
     [InlineData("""{ "projets": {} }""", "projets")]
     [InlineData("""{ "projects": { "Missing": {} } }""", "not found under src: Missing")]
-    [InlineData("""{ "ignore": ["Missing"] }""", "not found under src: Missing")]
+    [InlineData("""{ "ignoreProjects": ["Missing"] }""", "not found under src: Missing")]
     [InlineData("""{ "defaults": 1 }""", "Invalid configuration")]
+    [InlineData("""{ "disabledChecks": null }""", "Invalid configuration")]
+    [InlineData("""{ "ignoreProjects": null }""", "Invalid configuration")]
+    [InlineData("""{ "disabledChecks": ["FixedDelay", "NoAsertion", "all"] }""", "obrussa.json: NoAsertion, all (known: NoAssertion, FixedDelay,")]
     public void Rejects_an_invalid_configuration(string json, string message)
     {
         repo.Project("src/A/A.csproj").Write("obrussa.json", json);

@@ -37,7 +37,7 @@ False positives can be suppressed with comments in the same format as Stryker.NE
 [Fact]
 public void Parses_an_empty_file() => Parser.Parse("");
 
-// obrussa disable ConditionalLogic, Sleep : waits for the external process
+// obrussa disable ConditionalLogic, FixedDelay : waits for the external process
 // ...
 // obrussa restore all
 ```
@@ -45,22 +45,25 @@ public void Parses_an_empty_file() => Parser.Parse("");
 - `// obrussa disable <checks> : <reason>` suppresses the findings from that line to the line of `// obrussa restore <checks>`. Without a restore, it suppresses them to the end of the file. Written at the top of a file, it suppresses the findings of the whole file.
 - `// obrussa disable once <checks> : <reason>` suppresses only the findings on the line of code right after it. Written at the end of a line of code, it suppresses the findings on that line.
 - Check the line of a finding by the line number shown in the output. A finding on a test method is shown at the line of the method's first attribute.
-- For `<checks>`, write the check names shown in the output (`NoAssertion`, `Sleep`, `ConditionalLogic`, `Skipped`, `TautologicalAssertion`, `DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested`, `PublicTypeUntested`) separated by commas, or `all` for every check.
+- For `<checks>`, write the check names shown in the output (`NoAssertion`, `FixedDelay`, `ConditionalLogic`, `Skipped`, `TautologicalAssertion`, `DiagnosticUntested`, `NoDiagnosticCaseUntested`, `CodeFixUntested`, `PublicTypeUntested`) separated by commas, or `all` for every check.
 - If a comment starting with `// obrussa` is malformed, names an unknown check or has no reason, the command fails with exit code 2.
 - The number of suppressed findings is shown in the last line of the output as `suppressed: N`.
 
-`DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
+`DiagnosticUntested`, `NoDiagnosticCaseUntested`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
+
+To turn off a check that your project does not adopt, disable it as a whole with `disabledChecks` in `obrussa.json` instead of comments (see [Configuration](#configuration)). The disabled checks are shown in the last line of the output as `disabled: ...`.
 
 ### JSON output
 
 `obrussa check --format json` prints the result as one line of JSON instead of text, e.g. to filter the findings or to pass them to an AI agent. The exit codes are the same as for the text output, and errors (exit code 2) are written to the standard error as text.
 
 ```json
-{"testMethods":3,"suppressed":1,"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 - `testMethods`: the number of test methods
 - `suppressed`: the number of suppressed findings
+- `disabled`: the checks turned off by `disabledChecks`
 - `findings`: the findings, in the same order as the text output. `kind` is the check name, `file` is the path relative to the root, `line` is the line number and `message` is the same text as in the text output
 
 ## Install
@@ -84,7 +87,8 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
   "tests": "tests",
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
-  "ignore": ["MyLib.Package"],
+  "ignoreProjects": ["MyLib.Package"],
+  "disabledChecks": ["PublicTypeUntested"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -97,12 +101,13 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
 | `src` / `tests` | `src` / `tests` | Directories of the product code and the tests (relative to the root) |
 | `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | Form of the diagnostic IDs of Roslyn analyzers in `src` (a regular expression) |
 | `defaults` | 80 / 70 | Thresholds (%) applied to every project |
-| `ignore` | none | Projects under `src` (csproj names) that are not measured, e.g. a packaging project without code |
+| `ignoreProjects` | none | Projects under `src` (csproj names) that are not measured, e.g. a packaging project without code |
+| `disabledChecks` | none | Names of static checks that are not run (`all` is not allowed; unknown names are errors) |
 | `projects` | none | Settings that differ from the defaults, by csproj name |
 | `projects.*.testDir` | `<name>.Tests` | Directory of the test project to run Stryker in (relative to `tests`) |
 | `projects.*.testProjects` | none | Test projects to pass to Stryker (relative to `testDir`) |
 
-The measured projects are every csproj under `src` except those listed in `ignore`. So a project you add is checked even if you forget to configure it.
+The measured projects are every csproj under `src` except those listed in `ignoreProjects`. So a project you add is checked even if you forget to configure it.
 
 A mutation report is matched to its project by the name of `projectRoot` in the report (the directory of the project under test). If the directory name differs from the csproj name, the default thresholds apply instead of that project's settings.
 

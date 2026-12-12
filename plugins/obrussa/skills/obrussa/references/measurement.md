@@ -25,7 +25,7 @@ Optional, at the repository root. Every property is optional; misspelled propert
   "tests": "tests",                            // tests (default)
   "diagnosticIdPattern": "^ABC\\d+$",          // diagnostic IDs of analyzers (default ^[A-Z]+\d{3,}$)
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
-  "ignore": ["MyLib.Package"],                 // csproj under src that are not measured (e.g. no code)
+  "ignoreProjects": ["MyLib.Package"],         // csproj under src that are not measured (e.g. no code)
   "projects": {                                // only what differs from the defaults, by csproj name
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -33,7 +33,7 @@ Optional, at the repository root. Every property is optional; misspelled propert
 }
 ```
 
-- The measured projects are every csproj under `src` except `ignore`.
+- The measured projects are every csproj under `src` except `ignoreProjects`.
 - `testDir` is relative to `tests` (default `<name>.Tests`); `testProjects` are relative to the test directory.
 - `obrussa matrix` prints the resolved projects as JSON (useful for a CI matrix).
 
@@ -97,7 +97,7 @@ for fn in sorted(hits):
 obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-pattern <regex>] [--format <text|json>]
 ```
 
-- `--format json` prints one line of JSON (`testMethods`, `suppressed`, `findings` with `kind`, `file`, `line`, `message`), which is easier to filter than the text.
+- `--format json` prints one line of JSON (`testMethods`, `suppressed`, `disabled`, `findings` with `kind`, `file`, `line`, `message`), which is easier to filter than the text.
 
 - Defaults come from `obrussa.json` (`src`, `tests`, `diagnosticIdPattern`). Narrowing the pattern to the project's prefix reduces false positives.
 - Exit code 0 (no finding) / 1 (findings) / 2 (invalid input, e.g. a missing directory). No build needed.
@@ -105,6 +105,8 @@ obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-patt
   but always read the source before acting on a finding.
 - Findings can be suppressed with `// obrussa disable [once] <checks|all> : <reason>` / `// obrussa restore <checks|all>` (see the README).
   Add one only with the user's agreement; existing ones show up as `suppressed: N` in the last line of the output.
+- Whole checks can be disabled with `"disabledChecks": ["<check>", ...]` in `obrussa.json`; they show up as `disabled: ...` in the last line.
+  This hides real problems too, so add one only with the user's agreement.
 
 ## Mutation testing (Stryker.NET)
 

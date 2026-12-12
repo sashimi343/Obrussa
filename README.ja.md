@@ -37,7 +37,7 @@
 [Fact]
 public void Parses_an_empty_file() => Parser.Parse("");
 
-// obrussa disable ConditionalLogic, Sleep : 外部プロセスの起動を待つ
+// obrussa disable ConditionalLogic, FixedDelay : 外部プロセスの起動を待つ
 // ...
 // obrussa restore all
 ```
@@ -45,22 +45,25 @@ public void Parses_an_empty_file() => Parser.Parse("");
 - `// obrussa disable <チェック> : <理由>` は、その行から `// obrussa restore <チェック>` の行までの指摘を抑制する。restore がなければ、ファイルの末尾まで抑制する。ファイルの先頭に書けば、ファイル全体の指摘を抑制できる。
 - `// obrussa disable once <チェック> : <理由>` は、直後にあるコードの行の指摘だけを抑制する。コードの行末に書いた場合は、その行の指摘を抑制する。
 - 指摘の行は出力に表示される行番号で確かめる。テストメソッドの指摘はメソッドの最初の属性の行に表示される。
-- `<チェック>` には出力に表示されるチェック名（`NoAssertion`、`Sleep`、`ConditionalLogic`、`Skipped`、`TautologicalAssertion`、`DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested`）をカンマ区切りで書くか、すべてのチェックを表す `all` を書く。
+- `<チェック>` には出力に表示されるチェック名（`NoAssertion`、`FixedDelay`、`ConditionalLogic`、`Skipped`、`TautologicalAssertion`、`DiagnosticUntested`、`NoDiagnosticCaseUntested`、`CodeFixUntested`、`PublicTypeUntested`）をカンマ区切りで書くか、すべてのチェックを表す `all` を書く。
 - `// obrussa` で始まるコメントの形式が誤っている場合、未知のチェック名がある場合、理由がない場合は、終了コード 2 で失敗する。
 - 抑制した指摘の件数は出力の最後の行に `suppressed: N` として表示する。
 
-`DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
+`DiagnosticUntested`、`NoDiagnosticCaseUntested`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
+
+プロジェクトとして採用しないチェックは、コメントではなく `obrussa.json` の `disabledChecks` で丸ごと無効にできる（[設定](#設定)を参照）。無効にしたチェックは出力の最後の行に `disabled: ...` として表示する。
 
 ### JSON 出力
 
 `obrussa check --format json` を使うと、結果をテキストではなく 1 行の JSON で出力する。指摘を絞り込んだり、AI エージェントに渡したりするときに使う。終了コードはテキスト出力と同じで、エラー（終了コード 2）はテキストで標準エラー出力に書く。
 
 ```json
-{"testMethods":3,"suppressed":1,"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 - `testMethods`: テストメソッドの数
 - `suppressed`: 抑制した指摘の件数
+- `disabled`: `disabledChecks` で無効にしたチェック
 - `findings`: 指摘の一覧。並び順はテキスト出力と同じ。`kind` はチェック名、`file` はルートからの相対パス、`line` は行番号、`message` はテキスト出力と同じ文字列
 
 ## インストール
@@ -84,7 +87,8 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
   "tests": "tests",
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
-  "ignore": ["MyLib.Package"],
+  "ignoreProjects": ["MyLib.Package"],
+  "disabledChecks": ["PublicTypeUntested"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -97,12 +101,13 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
 | `src` / `tests` | `src` / `tests` | 製品コードとテストのディレクトリ（ルートからの相対パス） |
 | `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | `src` にある Roslyn アナライザの診断 ID の形式（正規表現） |
 | `defaults` | 80 / 70 | 全プロジェクトに適用する閾値（%） |
-| `ignore` | なし | 計測しない `src` 配下のプロジェクト（csproj 名）。コードのないパッケージ用プロジェクトなど |
+| `ignoreProjects` | なし | 計測しない `src` 配下のプロジェクト（csproj 名）。コードのないパッケージ用プロジェクトなど |
+| `disabledChecks` | なし | 実行しない静的チェックの名前（`all` は書けない。未知の名前はエラー） |
 | `projects` | なし | 既定と異なる設定（csproj 名ごと） |
 | `projects.*.testDir` | `<name>.Tests` | Stryker を実行するテストプロジェクトのディレクトリ（`tests` からの相対パス） |
 | `projects.*.testProjects` | なし | Stryker に渡すテストプロジェクト（`testDir` からの相対パス） |
 
-計測の対象は `src` 配下のすべての csproj から `ignore` に書いたものを除いたもの。そのため、プロジェクトを追加したときに設定を忘れても、検査から漏れない。
+計測の対象は `src` 配下のすべての csproj から `ignoreProjects` に書いたものを除いたもの。そのため、プロジェクトを追加したときに設定を忘れても、検査から漏れない。
 
 ミューテーションのレポートがどのプロジェクトのものかは、レポートにある `projectRoot`（テスト対象のプロジェクトのディレクトリ）の名前で判断する。ディレクトリ名と csproj 名が違う場合は、そのプロジェクトの設定ではなく既定の閾値が使われる。
 
