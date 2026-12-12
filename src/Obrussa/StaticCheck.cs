@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 using Microsoft.CodeAnalysis;
@@ -6,7 +8,12 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Obrussa;
 
-internal sealed record Finding(string Kind, string Where, string What);
+/// <param name="File">Relative to the root, with forward slashes.</param>
+internal sealed record Finding(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("file")] string File,
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("message")] string What);
 
 internal static partial class SourceFiles
 {
@@ -47,6 +54,11 @@ internal static partial class StaticCheck
         var src = options.Single("src") is { } s ? Path.GetFullPath(s, root) : config.SrcPath(root);
         var tests = options.Single("tests") is { } t ? Path.GetFullPath(t, root) : config.TestsPath(root);
         var patternText = options.Single("diagnostic-id-pattern") ?? config.DiagnosticIdPattern;
+        var format = options.Single("format") ?? "text";
+        if (format is not ("text" or "json"))
+        {
+            throw new CommandException($"Unknown format: {format} (use text or json)");
+        }
         foreach (var dir in new[] { src, tests })
         {
             if (!Directory.Exists(dir))
@@ -66,12 +78,19 @@ internal static partial class StaticCheck
         }
 
         var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, config.DisabledChecks);
-        foreach (var group in findings.GroupBy(f => f.Kind))
+        var groups = findings.GroupBy(f => f.Kind).ToList();
+        if (format == "json")
+        {
+            output.WriteLine(JsonSerializer.Serialize(new { testMethods = testCount, suppressed, disabled = config.DisabledChecks, findings = groups.SelectMany(g => g) }));
+            return findings.Count == 0 ? Cli.Passed : Cli.Failed;
+        }
+
+        foreach (var group in groups)
         {
             output.WriteLine($"## {group.Key} ({group.Count()})");
             foreach (var finding in group)
             {
-                output.WriteLine($"  {finding.Where}  {finding.What}");
+                output.WriteLine($"  {finding.File}:{finding.Line}  {finding.What}");
             }
         }
         var disabled = config.DisabledChecks.Count > 0 ? $", disabled: {string.Join(", ", config.DisabledChecks)}" : "";
@@ -101,7 +120,7 @@ internal static partial class StaticCheck
                 suppressed++;
                 return;
             }
-            findings.Add(new(kind, $"{Relative(root, n.SyntaxTree)}:{line}", what));
+            findings.Add(new(kind, Relative(root, n.SyntaxTree), line, what));
         }
 
         // ---- per test method ----

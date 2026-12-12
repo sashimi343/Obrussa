@@ -94,8 +94,10 @@ for fn in sorted(hits):
 ## Static checks
 
 ```bash
-obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-pattern <regex>]
+obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-pattern <regex>] [--format <text|json>]
 ```
+
+- `--format json` prints one line of JSON (`testMethods`, `suppressed`, `disabled`, `findings` with `kind`, `file`, `line`, `message`), which is easier to filter than the text.
 
 - Defaults come from `obrussa.json` (`src`, `tests`, `diagnosticIdPattern`). Narrowing the pattern to the project's prefix reduces false positives.
 - Exit code 0 (no finding) / 1 (findings) / 2 (invalid input, e.g. a missing directory). No build needed.

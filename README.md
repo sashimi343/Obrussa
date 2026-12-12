@@ -53,6 +53,19 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 To turn off a check that your project does not adopt, disable it as a whole with `disabledChecks` in `obrussa.json` instead of comments (see [Configuration](#configuration)). The disabled checks are shown in the last line of the output as `disabled: ...`.
 
+### JSON output
+
+`obrussa check --format json` prints the result as one line of JSON instead of text, e.g. to filter the findings or to pass them to an AI agent. The exit codes are the same as for the text output, and errors (exit code 2) are written to the standard error as text.
+
+```json
+{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+```
+
+- `testMethods`: the number of test methods
+- `suppressed`: the number of suppressed findings
+- `disabled`: the checks turned off by `disabledChecks`
+- `findings`: the findings, in the same order as the text output. `kind` is the check name, `file` is the path relative to the root, `line` is the line number and `message` is the same text as in the text output
+
 ## Install
 
 Requires the .NET 10 SDK or later. The tool also runs where only a newer runtime, such as .NET 11, is installed.

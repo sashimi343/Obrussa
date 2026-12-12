@@ -33,6 +33,7 @@ public sealed class CliTests
     [InlineData("Missing value for --root", "check", "--root")]
     [InlineData("--root is given more than once", "check", "--root", "a", "--root", "b")]
     [InlineData("Unexpected argument: extra", "check", "extra")]
+    [InlineData("Unknown format: xml (use text or json)", "check", "--format", "xml")]
     [InlineData("Unexpected argument: b", "coverage", "a", "b")]
     [InlineData("Missing argument", "coverage")]
     [InlineData("Missing argument", "mutation")]

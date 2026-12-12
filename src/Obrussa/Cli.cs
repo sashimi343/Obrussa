@@ -23,6 +23,7 @@ internal static class Cli
           --config <file>     Configuration (default: <root>/obrussa.json if it exists)
 
         check     --src <dir> --tests <dir> --diagnostic-id-pattern <regex>
+                  --format <text | json>   (default: text)
         mutation  --threshold <0-100>   (default: the mutationScore of the project in the configuration)
         matrix    --project <name>      (repeatable; default: every project)
 
@@ -42,7 +43,7 @@ internal static class Cli
             var rest = args.Skip(1).ToList();
             return args[0] switch
             {
-                "check" => Execute(rest, ["src", "tests", "diagnostic-id-pattern"], 0, 0,
+                "check" => Execute(rest, ["src", "tests", "diagnostic-id-pattern", "format"], 0, 0,
                     (root, config, options) => StaticCheck.Run(root, config, options, output)),
                 "coverage" => Execute(rest, [], 1, 1,
                     (root, config, options) => CoverageCheck.Run(root, config, options.Positional[0], output)),
