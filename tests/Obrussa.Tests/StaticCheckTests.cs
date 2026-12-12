@@ -211,6 +211,43 @@ public sealed class StaticCheckTests : IDisposable
     }
 
     [Fact]
+    public void Judges_each_assertion_with_the_values_at_its_position()
+    {
+        repo.Write("src/Lib/Empty.cs", "").Write("tests/Lib.Tests/T.cs", """
+            public class T
+            {
+                private IRepo repo = Substitute.For<IRepo>();
+                [Theory] public void Parameter(Service actual) { var m = new Mock<IRepo>(); Assert.Equal(m.Object.Name, actual.Name); }
+                [Fact] public void ThisField() { this.repo = new RealRepo(); Assert.Equal("a", this.repo.Get(1)); }
+                [Fact] public void CallBase() { var m = new Mock<Service> { CallBase = true }; Assert.Equal(1, m.Object.Calculate()); }
+                [Fact] public void CallBaseLater() { var m = new Mock<Service>(); m.CallBase = true; Assert.Equal(1, m.Object.Calculate()); }
+                [Fact] public void Before() { var value = "a"; Assert.Equal("a", value); value = repo.Name; }
+                [Fact] public void DidNotReceive() => Assert.Equal(0, repo.DidNotReceive().Get(1));
+                [Fact] public void ThroughMockGet() { var m = Mock.Of<IRepo>(); var sut = new Service(Mock.Get(m).Object); Assert.Equal("a", m.Name); }
+                [Fact] public void Overwritten() { var actual = Compute(); actual = repo.Name; Assert.Equal("a", actual); }
+                [Fact] public void After() { var value = repo.Name; Assert.Equal("a", value); value = Compute(); }
+                [Fact] public void MemberName() { var m = new Mock<IRepo>(); Consume(other.m); Assert.Equal("a", m.Object.Name); }
+                [Fact] public void Fluent() { var expected = "a"; expected.Should().Be(repo.Name); Compute().Should().Be(repo.Name); Assert.Equal("a", repo.Name); }
+            }
+            public class Constructor
+            {
+                private readonly Mock<IRepo> repo = new();
+                private readonly Service sut;
+                public Constructor() { var dependency = repo.Object; sut = new Service(dependency); }
+                [Fact] public void A() => Assert.Equal("a", repo.Object.Name);
+            }
+            """);
+
+        Assert.Equal([
+            "tests/Lib.Tests/T.cs:11  T.Overwritten: Assert.Equal(\"a\", actual)",
+            "tests/Lib.Tests/T.cs:12  T.After: Assert.Equal(\"a\", value)",
+            "tests/Lib.Tests/T.cs:13  T.MemberName: Assert.Equal(\"a\", m.Object.Name)",
+            "tests/Lib.Tests/T.cs:14  T.Fluent: expected.Should().Be(repo.Name)",
+            "tests/Lib.Tests/T.cs:14  T.Fluent: Assert.Equal(\"a\", repo.Name)",
+        ], Findings("TautologicalAssertion"));
+    }
+
+    [Fact]
     public void Reports_public_types_that_no_test_references()
     {
         repo.Write("src/Lib/Types.cs", """
