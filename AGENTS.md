@@ -49,6 +49,13 @@ The repository tests itself with its own tool and actions (see `.github/workflow
 - Conversation with the user (chat, etc.): use the user's native language.
 - Everything else (code comments, commit messages, PR titles and descriptions, etc.): English.
 
+## Review feedback on the static checks
+
+The checks of `obrussa check` are heuristics on syntax trees, so they can never be exact. Triage each review comment on them (from people or bots such as Copilot) before changing code:
+
+- False positive (a correct test is reported, which fails CI): fix it and add a test for it.
+- False negative (a problem is missed): do not fix it or dismiss it as a known limit on your own. Explain the missed pattern to the user, with an example and why the check misses it, and let them decide whether to accept it as a known limit or to handle it.
+
 ## Common commands
 
 Requires the .NET SDK in `global.json`.
