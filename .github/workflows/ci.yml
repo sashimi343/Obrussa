@@ -70,13 +70,22 @@ jobs:
 
       - run: dotnet build Obrussa.slnx -c Debug
 
+      # The actions install this build instead of the published tool, so that the tool in the pull request is tested.
+      # 0.0.0-ci is never published, so the package cannot come from nuget.org
+      - run: dotnet pack src/Obrussa -c Release -o "$RUNNER_TEMP/ci-tool" -p:Version=0.0.0-ci
+
       - uses: ./actions/coverage
         with:
+          version: 0.0.0-ci
+          package-source: ${{ runner.temp }}/ci-tool
           test-command: dotnet test -c Debug --no-build
           assembly-filters: +Obrussa;-*.Tests
 
       - uses: ./actions/static-check
         if: ${{ !cancelled() }}
+        with:
+          version: 0.0.0-ci
+          package-source: ${{ runner.temp }}/ci-tool
 
       - run: dotnet pack src/Obrussa -c Release -o artifacts
 
@@ -109,9 +118,15 @@ jobs:
 
       - run: dotnet tool restore
 
+      # The actions install this build instead of the published tool, so that the tool in the pull request is tested.
+      # 0.0.0-ci is never published, so the package cannot come from nuget.org
+      - run: dotnet pack src/Obrussa -c Release -o "$RUNNER_TEMP/ci-tool" -p:Version=0.0.0-ci
+
       - uses: ./actions/mutation
         id: mutation
         with:
+          version: 0.0.0-ci
+          package-source: ${{ runner.temp }}/ci-tool
           project: Obrussa
 
       - if: ${{ !cancelled() }}

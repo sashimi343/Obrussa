@@ -73,14 +73,14 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
 
 ## GitHub Actions
 
-composite action は action と同じコミットにあるツールのソースをビルドして実行する。そのため、action とツールのバージョンは必ず一致する。
+composite action はツールをビルドせず、action のコミットにある `Directory.Build.props` のバージョンの `Sashimi343.Obrussa` を NuGet からインストールして実行する。そのため、リリースしたコミットで action を固定すれば、action とツールのバージョンは一致する。
 
 action を使うには、次の準備が必要。
 
 - .NET 10 SDK 以上
 - 上記の `dotnet-coverage` などを、リポジトリのツールマニフェストに入れておく（action はマニフェストにあるバージョンを使う）。action より前のステップで `dotnet tool restore` を実行する
 
-action の参照はタグではなくコミットの SHA で固定することを推奨する。
+action の参照はタグそのものではなく、リリースタグ（`v*`）のコミットの SHA で固定することを推奨する。リリースの間のコミットでは前回リリースのツールがインストールされるため、action と合わないことがある。
 
 ```yaml
 - run: dotnet tool restore
@@ -115,9 +115,11 @@ mutation:
 
 | Action | 入力 | 書き出すファイル |
 |---|---|---|
-| `actions/coverage` | `test-command`、`assembly-filters`（どちらも必須）、`class-filters`、`root`、`config`、`output-dir` | `output-dir`（既定 `TestResults`）に `test.log`、`coverage.cobertura.xml`、`coverage/`、`coverage-check.txt` |
-| `actions/static-check` | `root`、`config`、`output-dir` | `output-dir` に `static-check.txt` |
-| `actions/mutation` | `project`（必須）、`stryker-config`（既定 `stryker-config.json`）、`root`、`config` | action の出力 `report-dir` が示すディレクトリに、Stryker のレポートと `summary.txt` |
+| `actions/coverage` | `test-command`、`assembly-filters`（どちらも必須）、`class-filters`、`root`、`config`、`output-dir`、`version`、`package-source` | `output-dir`（既定 `TestResults`）に `test.log`、`coverage.cobertura.xml`、`coverage/`、`coverage-check.txt` |
+| `actions/static-check` | `root`、`config`、`output-dir`、`version`、`package-source` | `output-dir` に `static-check.txt` |
+| `actions/mutation` | `project`（必須）、`stryker-config`（既定 `stryker-config.json`）、`root`、`config`、`version`、`package-source` | action の出力 `report-dir` が示すディレクトリに、Stryker のレポートと `summary.txt` |
+
+`version` はインストールするツールのバージョンを上書きし、`package-source` はツールのインストールに使う NuGet ソース（nupkg を置いたディレクトリなど）を追加する。自分でパッケージにしたツールを試すときに使う。
 
 どの action も結果を Job Summary にも書き出す。
 

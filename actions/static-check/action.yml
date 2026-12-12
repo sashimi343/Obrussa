@@ -11,10 +11,23 @@ inputs:
   output-dir:
     description: Directory to write static-check.txt to.
     default: TestResults
+  version:
+    description: Version of the Sashimi343.Obrussa tool to install. Default is the version of this action's commit.
+    default: ''
+  package-source:
+    description: Additional NuGet source (e.g. a directory of nupkg files) to install the tool from.
+    default: ''
 
 runs:
   using: composite
   steps:
+    - name: Install Obrussa
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        PACKAGE_SOURCE: ${{ inputs.package-source }}
+      run: bash "$GITHUB_ACTION_PATH/../install-obrussa.sh" "$VERSION" "$PACKAGE_SOURCE"
+
     - name: Static checks
       shell: bash
       env:
@@ -26,6 +39,6 @@ runs:
         if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
         mkdir -p "$OUTPUT_DIR"
         status=0
-        dotnet run -c Release -v q --project "$GITHUB_ACTION_PATH/../../src/Obrussa/Obrussa.csproj" -- check "${args[@]}" | tee "$OUTPUT_DIR/static-check.txt" || status=$?
+        obrussa check "${args[@]}" | tee "$OUTPUT_DIR/static-check.txt" || status=$?
         { echo '### Static checks'; echo '```'; cat "$OUTPUT_DIR/static-check.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         exit "$status"

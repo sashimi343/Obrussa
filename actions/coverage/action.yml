@@ -20,10 +20,23 @@ inputs:
   output-dir:
     description: Directory to write test.log, coverage.cobertura.xml, coverage/ (the report) and coverage-check.txt to.
     default: TestResults
+  version:
+    description: Version of the Sashimi343.Obrussa tool to install. Default is the version of this action's commit.
+    default: ''
+  package-source:
+    description: Additional NuGet source (e.g. a directory of nupkg files) to install the tool from.
+    default: ''
 
 runs:
   using: composite
   steps:
+    - name: Install Obrussa
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        PACKAGE_SOURCE: ${{ inputs.package-source }}
+      run: bash "$GITHUB_ACTION_PATH/../install-obrussa.sh" "$VERSION" "$PACKAGE_SOURCE"
+
     # dotnet-coverage and reportgenerator come from the caller's tool manifest (dotnet tool restore)
     - name: Test with coverage
       shell: bash
@@ -55,6 +68,6 @@ runs:
         args=(--root "$ROOT")
         if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
         status=0
-        dotnet run -c Release -v q --project "$GITHUB_ACTION_PATH/../../src/Obrussa/Obrussa.csproj" -- coverage "$OUTPUT_DIR/coverage/Summary.json" "${args[@]}" | tee "$OUTPUT_DIR/coverage-check.txt" || status=$?
+        obrussa coverage "$OUTPUT_DIR/coverage/Summary.json" "${args[@]}" | tee "$OUTPUT_DIR/coverage-check.txt" || status=$?
         { echo '### Branch coverage'; echo '```'; cat "$OUTPUT_DIR/coverage-check.txt"; echo '```'; cat "$OUTPUT_DIR/coverage/SummaryGithub.md"; } >> "$GITHUB_STEP_SUMMARY"
         exit "$status"
