@@ -54,6 +54,8 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("""{ "projects": { "Missing": {} } }""", "not found under src: Missing")]
     [InlineData("""{ "ignore": ["Missing"] }""", "not found under src: Missing")]
     [InlineData("""{ "defaults": 1 }""", "Invalid configuration")]
+    [InlineData("""{ "disabledChecks": null }""", "Invalid configuration")]
+    [InlineData("""{ "ignore": null }""", "Invalid configuration")]
     [InlineData("""{ "disabledChecks": ["Sleep", "NoAsertion", "all"] }""", "obrussa.json: NoAsertion, all (known: NoAssertion, Sleep,")]
     public void Rejects_an_invalid_configuration(string json, string message)
     {

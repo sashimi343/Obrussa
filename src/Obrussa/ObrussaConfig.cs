@@ -15,6 +15,8 @@ internal sealed record ObrussaConfig
         AllowTrailingCommas = true,
         // A misspelled property would otherwise be ignored silently
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        // null for a non-nullable property (e.g. "disabledChecks": null) would otherwise crash later
+        RespectNullableAnnotations = true,
     };
 
     /// <summary>Directory of the product code, relative to the root.</summary>
