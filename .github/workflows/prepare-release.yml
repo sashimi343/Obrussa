@@ -1,0 +1,96 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 0.2.0, 0.2.0-preview.1)'
+        required: true
+        type: string
+
+# All writes use the GitHub App token, so that the pull request created here triggers the CI
+permissions: {}
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      BRANCH: release/v${{ inputs.version }}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Validates the version (SemVer, greater than every tag) before anything is written
+      - run: dotnet run scripts/Release.cs -- prepare "$VERSION"
+
+      - name: Fail if the branch or the release already exists
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then echo "::error::$BRANCH already exists"; exit 1; fi
+          if gh release view "v$VERSION" > /dev/null 2>&1; then echo "::error::Release v$VERSION already exists"; exit 1; fi
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+
+      - name: Push the release branch
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "Release v$VERSION"
+          git push origin "$BRANCH"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+
+      # The tag is created when release.yml publishes this draft
+      - name: Create the draft release
+        run: |
+          args=(--draft --generate-notes --title "v$VERSION" --target "$BRANCH")
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease)
+          else
+            # Include the changes released in prereleases since the latest stable release
+            start=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##' | grep -v -- - | sort -V | tail -n 1)
+            [[ -n "$start" ]] && args+=(--notes-start-tag "$start")
+          fi
+          gh release create "v$VERSION" "${args[@]}"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+
+      - name: Create the pull request
+        run: |
+          kind=$([[ "$VERSION" == *-* ]] && echo "prerelease" || echo "release")
+          release_url=$(gh release view "v$VERSION" --json url --jq .url)
+          cat > "$RUNNER_TEMP/body.md" << EOF
+          ## Summary
+          The $kind of v$VERSION.
+
+          ## Background
+          Created by the Prepare release workflow. Merging it makes release.yml publish the package to NuGet and publish the GitHub Release.
+
+          ## Changes
+          \`scripts/Release.cs prepare\` updated VersionPrefix / VersionSuffix in \`Directory.Build.props\`.
+
+          ## Testing
+          The CI (including \`scripts/Release.cs check --pr\`).
+
+          ## Review points
+          - Whether the documentation (\`README.md\` / \`README.ja.md\`) covers the new features
+          - The [draft release notes]($release_url) (edit them before merging)
+          EOF
+          gh pr create --base main --head "$BRANCH" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}

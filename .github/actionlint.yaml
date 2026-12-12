@@ -1,0 +1,7 @@
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # False positives: the action metadata bundled in actionlint 1.7.12 predates the client-id input of
+      # actions/create-github-app-token@v3 (app-id is deprecated). Remove these when actionlint is updated
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
