@@ -26,7 +26,30 @@ Obrussa provides three things:
 
 Exit codes: 0 passed, 1 failed, 2 invalid usage or input.
 
-The static checks are simple checks based on the names of types and methods, so false positives can occur. Review each finding in the source before acting on it.
+The static checks are simple checks based on the names of types and methods, so false positives can occur. Read the source to confirm each finding before acting on it.
+
+### Suppressing findings
+
+False positives can be suppressed with comments in the same format as Stryker.NET. Always write the reason for the suppression in the comment.
+
+```csharp
+// obrussa disable once NoAssertion : checks only that no exception is thrown
+[Fact]
+public void Parses_an_empty_file() => Parser.Parse("");
+
+// obrussa disable ConditionalLogic, Sleep : waits for the external process
+// ...
+// obrussa restore all
+```
+
+- `// obrussa disable <checks> : <reason>` suppresses the findings from that line to the line of `// obrussa restore <checks>`. Without a restore, it suppresses them to the end of the file. Written at the top of a file, it suppresses the findings of the whole file.
+- `// obrussa disable once <checks> : <reason>` suppresses only the findings on the line of code right after it. Written at the end of a line of code, it suppresses the findings on that line.
+- Check the line of a finding by the line number shown in the output. A finding on a test method is shown at the line of the method's first attribute.
+- For `<checks>`, write the check names shown in the output (`NoAssertion`, `Sleep`, `ConditionalLogic`, `Skipped`, `TautologicalAssertion`, `DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested`, `PublicTypeUntested`) separated by commas, or `all` for every check.
+- If a comment starting with `// obrussa` is malformed, names an unknown check or has no reason, the command fails with exit code 2.
+- The number of suppressed findings is shown in the last line of the output as `suppressed: N`.
+
+`DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
 
 ## Install
 
@@ -80,7 +103,7 @@ Before using the actions, prepare the following:
 - The .NET 10 SDK or later
 - `dotnet-coverage` and the other tools above in your repository's tool manifest (the actions use the versions in the manifest). Run `dotnet tool restore` in a step before the actions
 
-We recommend pinning the actions to the commit SHA of a release tag (`v*`) instead of the tag itself. A commit between releases installs the previous release of the tool, which may not match the action.
+We recommend pinning the actions to the commit SHA of a release tag (`v*`) instead of the tag itself. If you pin a commit between two releases, the previous release of the tool is installed, and the tool may not match the action.
 
 ```yaml
 - run: dotnet tool restore

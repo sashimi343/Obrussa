@@ -38,8 +38,9 @@ internal static partial class SourceFiles
 /// <item>PublicTypeUntested: a public top-level type in src that no test references by name
 /// (static classes / interfaces: by a method or property name; abstract bases with a derived type in src are skipped)</item>
 /// </list>
+/// Findings can be suppressed with comments; see <see cref="Suppressions"/>.
 /// </summary>
-internal static class StaticCheck
+internal static partial class StaticCheck
 {
     public static int Run(string root, ObrussaConfig config, Options options, TextWriter output)
     {
@@ -64,7 +65,7 @@ internal static class StaticCheck
             throw new CommandException($"Invalid diagnostic ID pattern: {e.Message}");
         }
 
-        var (findings, testCount) = Analyze(root, src, tests, pattern);
+        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern);
         foreach (var group in findings.GroupBy(f => f.Kind))
         {
             output.WriteLine($"## {group.Key} ({group.Count()})");
@@ -73,18 +74,29 @@ internal static class StaticCheck
                 output.WriteLine($"  {finding.Where}  {finding.What}");
             }
         }
-        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}");
+        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}");
         return findings.Count == 0 ? Cli.Passed : Cli.Failed;
     }
 
-    public static (List<Finding> Findings, int TestCount) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId)
+    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId)
     {
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
         var findings = new List<Finding>();
+        // a file is in both lists when the tests directory is inside the src directory
+        var suppressions = tests.Concat(sources).DistinctBy(r => r.SyntaxTree.FilePath).ToDictionary(r => r.SyntaxTree.FilePath, r => Suppressions(root, r));
+        var suppressed = 0;
 
-        string Loc(SyntaxNode n) =>
-            $"{Path.GetRelativePath(root, n.SyntaxTree.FilePath).Replace('\\', '/')}:{n.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
+        void Add(string kind, SyntaxNode n, string what)
+        {
+            var line = n.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            if (suppressions[n.SyntaxTree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && s.From <= line && line <= s.To))
+            {
+                suppressed++;
+                return;
+            }
+            findings.Add(new(kind, $"{Relative(root, n.SyntaxTree)}:{line}", what));
+        }
 
         // ---- per test method ----
         foreach (var fileRoot in tests)
@@ -110,7 +122,7 @@ internal static class StaticCheck
                 var name = $"{(m.Parent as TypeDeclarationSyntax)?.Identifier.Text}.{m.Identifier.Text}";
                 if (!asserting.Contains(m.Identifier.Text))
                 {
-                    findings.Add(new("NoAssertion", Loc(m), name));
+                    Add("NoAssertion", m, name);
                 }
 
                 // statements inside lambdas / local functions (e.g. fake handlers) are not the test's own logic
@@ -118,17 +130,17 @@ internal static class StaticCheck
                 foreach (var s in body?.DescendantNodes(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
                     .Where(n => n is IfStatementSyntax or ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax or SwitchStatementSyntax) ?? [])
                 {
-                    findings.Add(new("ConditionalLogic", Loc(s), $"{name}: {s.Kind()}"));
+                    Add("ConditionalLogic", s, $"{name}: {s.Kind()}");
                 }
 
                 if (m.AttributeLists.SelectMany(a => a.Attributes).SelectMany(a => a.ArgumentList?.Arguments ?? default).Any(a => a.NameEquals?.Name.Identifier.Text == "Skip"))
                 {
-                    findings.Add(new("Skipped", Loc(m), name));
+                    Add("Skipped", m, name);
                 }
 
                 foreach (var a in TautologicalAssertions(m))
                 {
-                    findings.Add(new("TautologicalAssertion", Loc(a), $"{name}: {string.Join(' ', a.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}"));
+                    Add("TautologicalAssertion", a, $"{name}: {string.Join(' ', a.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}");
                 }
             }
 
@@ -137,7 +149,7 @@ internal static class StaticCheck
                 var s = i.Expression.ToString();
                 if (s.EndsWith("Thread.Sleep", StringComparison.Ordinal) || s.EndsWith("Task.Delay", StringComparison.Ordinal))
                 {
-                    findings.Add(new("Sleep", Loc(i), s));
+                    Add("Sleep", i, s);
                 }
             }
         }
@@ -158,12 +170,12 @@ internal static class StaticCheck
             {
                 if (!mine.Any(t => t.Method.DescendantNodes().OfType<IdentifierNameSyntax>().Any(i => i.Identifier.Text == id)))
                 {
-                    findings.Add(new("DiagnosticNoPositive", Loc(analyzer), $"{name}: {id}"));
+                    Add("DiagnosticNoPositive", analyzer, $"{name}: {id}");
                 }
             }
             if (!mine.Any(t => !MentionsDiagnostic(t.Method)))
             {
-                findings.Add(new("AnalyzerNoNegative", Loc(analyzer), name));
+                Add("AnalyzerNoNegative", analyzer, name);
             }
         }
 
@@ -172,7 +184,7 @@ internal static class StaticCheck
         {
             if (!testIdentifiers.Contains(fix.Identifier.Text))
             {
-                findings.Add(new("CodeFixUntested", Loc(fix), fix.Identifier.Text));
+                Add("CodeFixUntested", fix, fix.Identifier.Text);
             }
         }
 
@@ -203,12 +215,88 @@ internal static class StaticCheck
             if (!testIdentifiers.Contains(name) && !members.Any(testIdentifiers.Contains)
                 && !(name.EndsWith("Attribute", StringComparison.Ordinal) && testIdentifiers.Contains(name[..^"Attribute".Length])))
             {
-                findings.Add(new("PublicTypeUntested", Loc(type), name));
+                Add("PublicTypeUntested", type, name);
             }
         }
 
-        return (findings, testMethods.Count);
+        return (findings, testMethods.Count, suppressed);
     }
+
+    private static string Relative(string root, SyntaxTree tree) => Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/');
+
+    public static readonly string[] Kinds =
+        ["NoAssertion", "Sleep", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticNoPositive", "AnalyzerNoNegative", "CodeFixUntested", "PublicTypeUntested"];
+
+    /// <summary>
+    /// Line ranges suppressed by comments, in the style of Stryker.NET:
+    /// <c>// obrussa disable [once] &lt;kinds|all&gt; : &lt;reason&gt;</c> and <c>// obrussa restore &lt;kinds|all&gt;</c>.
+    /// disable lasts until restore or the end of the file; disable once covers the line of the code it precedes,
+    /// or its own line when it trails code. A malformed comment, an unknown kind or a missing reason is invalid input.
+    /// </summary>
+    private static List<(string Kind, int From, int To)> Suppressions(string root, SyntaxNode file)
+    {
+        var result = new List<(string Kind, int From, int To)>();
+        var open = new Dictionary<string, int>();
+        static int Line(Location l) => l.GetLineSpan().StartLinePosition.Line + 1;
+        foreach (var comment in file.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.SingleLineCommentTrivia)))
+        {
+            var text = comment.ToString();
+            if (!DirectivePrefix().IsMatch(text))
+            {
+                continue;
+            }
+
+            var line = Line(comment.GetLocation());
+            var where = $"{Relative(root, file.SyntaxTree)}:{line}";
+            var m = Directive().Match(text);
+            if (!m.Success)
+            {
+                throw new CommandException($"Invalid suppression (// obrussa disable [once] <kinds|all> : <reason> or // obrussa restore <kinds|all>): {where}");
+            }
+            var restore = m.Groups["action"].Value == "restore";
+            if (!restore && !m.Groups["reason"].Success)
+            {
+                throw new CommandException($"Suppression without a reason (// obrussa disable <kinds> : <reason>): {where}");
+            }
+            var kinds = m.Groups["kinds"].Value.Split(',', StringSplitOptions.TrimEntries);
+            if (kinds.FirstOrDefault(k => k != "all" && !Kinds.Contains(k)) is { } unknown)
+            {
+                throw new CommandException($"Unknown check '{unknown}' in suppression: {where}");
+            }
+
+            foreach (var kind in kinds)
+            {
+                if (restore)
+                {
+                    foreach (var k in kind == "all" ? open.Keys.ToList() : [kind])
+                    {
+                        if (open.Remove(k, out var from))
+                        {
+                            result.Add((k, from, line));
+                        }
+                    }
+                }
+                else if (m.Groups["once"].Success)
+                {
+                    // the token owning the comment: the next token for a leading comment, the previous one for a trailing comment
+                    var target = Line(comment.Token.GetLocation());
+                    result.Add((kind, target, target));
+                }
+                else
+                {
+                    open.TryAdd(kind, line);
+                }
+            }
+        }
+        result.AddRange(open.Select(o => (o.Key, o.Value, int.MaxValue)));
+        return result;
+    }
+
+    [GeneratedRegex(@"^//\s*obrussa\b")]
+    private static partial Regex DirectivePrefix();
+
+    [GeneratedRegex(@"^//\s*obrussa\s+(?:(?<action>disable)(?<once>\s+once)?|(?<action>restore))\s+(?<kinds>[^:]+?)\s*(?::\s*(?<reason>.*\S))?\s*$")]
+    private static partial Regex Directive();
 
     // [Fact], [Theory] and derived attributes such as [StaFact] / [SkippableTheory]
     private static bool IsTest(MethodDeclarationSyntax m) =>

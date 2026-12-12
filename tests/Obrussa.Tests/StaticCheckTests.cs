@@ -333,6 +333,77 @@ public sealed class StaticCheckTests : IDisposable
     }
 
     [Fact]
+    public void Suppresses_the_next_code_line_or_the_trailed_line_with_disable_once()
+    {
+        Test("""
+            // obrussa disable once NoAssertion : checks only that no exception is thrown
+
+            [Fact] public void A() { }
+            [Fact] public void B() { }
+            [Fact] public void C() { System.Threading.Thread.Sleep(1); Assert.True(true); } // obrussa disable once Sleep : waits for the clock
+            """);
+
+        var (_, output, _) = repo.Run("check");
+
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:6  SampleTests.B"], Findings("NoAssertion"));
+        Assert.Empty(Findings("Sleep"));
+        Assert.Contains("findings: 1, suppressed: 2", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Suppresses_from_disable_until_restore_or_the_end_of_the_file()
+    {
+        Test("""
+            // obrussa disable NoAssertion, Skipped : legacy tests
+            [Fact] public void A() { }
+            // obrussa restore NoAssertion
+            [Fact(Skip = "x")] public void B() { }
+            // obrussa disable all : generated
+            [Fact] public void C() { if (true) { } }
+            """);
+
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:6  SampleTests.B"], Findings("NoAssertion"));
+        Assert.Empty(Findings("Skipped"));
+        Assert.Empty(Findings("ConditionalLogic"));
+    }
+
+    [Fact]
+    public void Suppresses_findings_reported_in_src()
+    {
+        repo.Write("src/Lib/A.cs", "// obrussa disable PublicTypeUntested : used only through reflection\npublic class Unused { }")
+            .Write("tests/Lib.Tests/T.cs", "public class T { [Fact] public void A() => Assert.True(true); }");
+
+        Assert.Empty(Findings("PublicTypeUntested"));
+    }
+
+    [Fact]
+    public void Accepts_a_tests_directory_inside_the_src_directory()
+    {
+        repo.Write("src/Lib/A.cs", "public class Used { }")
+            .Write("src/tests/T.cs", "internal class T { [Fact] public void A() { new Used(); Assert.True(true); } }");
+
+        var (exitCode, output, _) = repo.Run("check", "--src", "src", "--tests", "src/tests");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Test methods: 1, findings: 0", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("// obrussa disable NoAssertion", "without a reason")]
+    [InlineData("// obrussa disable NoAsertion : typo", "Unknown check 'NoAsertion'")]
+    [InlineData("// obrussa disabel NoAssertion : typo", "Invalid suppression")]
+    public void Fails_with_exit_code_2_for_an_invalid_suppression(string comment, string message)
+    {
+        Test($"{comment}\n[Fact] public void A() {{ }}");
+
+        var (exitCode, _, error) = repo.Run("check");
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains(message, error, StringComparison.Ordinal);
+        Assert.Contains("tests/Lib.Tests/SampleTests.cs:3", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Fails_with_exit_code_2_for_a_missing_directory_or_an_invalid_pattern()
     {
         Assert.Equal(2, repo.Run("check").ExitCode);

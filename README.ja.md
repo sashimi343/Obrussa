@@ -9,7 +9,7 @@
 .NET + xUnit のテストの品質を測り、基準に届かなければ CI を失敗させるためのツール群。
 次の 3 つを提供する。
 
-- テストの静的チェックと、プロジェクトごとに分岐カバレッジとミューテーションスコア（Stryker.NET）を閾値と比べる dotnet tool
+- テストを静的にチェックし、分岐カバレッジとミューテーションスコア（Stryker.NET）をプロジェクトごとに閾値と比べる dotnet tool
 - それらを CI で実行する GitHub Actions
 - テスト品質の改善を AI エージェントに案内するスキル
 
@@ -26,7 +26,30 @@
 
 終了コードは、0 が合格、1 が不合格、2 が使い方か入力の誤り。
 
-静的チェックは型やメソッドの名前をもとに判定する簡易的な検査で、誤検知がありうる。指摘はソースを見て確かめてから対応する。
+静的チェックは型やメソッドの名前をもとに判定する簡易的な検査なので、誤検知が起こりうる。指摘はソースを読んで確かめてから対応する。
+
+### 指摘の抑制
+
+誤検知は Stryker.NET と同じ形式のコメントで抑制できる。コメントには抑制する理由を必ず書く。
+
+```csharp
+// obrussa disable once NoAssertion : 例外が出ないことだけを確かめるテスト
+[Fact]
+public void Parses_an_empty_file() => Parser.Parse("");
+
+// obrussa disable ConditionalLogic, Sleep : 外部プロセスの起動を待つ
+// ...
+// obrussa restore all
+```
+
+- `// obrussa disable <チェック> : <理由>` は、その行から `// obrussa restore <チェック>` の行までの指摘を抑制する。restore がなければ、ファイルの末尾まで抑制する。ファイルの先頭に書けば、ファイル全体の指摘を抑制できる。
+- `// obrussa disable once <チェック> : <理由>` は、直後にあるコードの行の指摘だけを抑制する。コードの行末に書いた場合は、その行の指摘を抑制する。
+- 指摘の行は出力に表示される行番号で確かめる。テストメソッドの指摘はメソッドの最初の属性の行に表示される。
+- `<チェック>` には出力に表示されるチェック名（`NoAssertion`、`Sleep`、`ConditionalLogic`、`Skipped`、`TautologicalAssertion`、`DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested`）をカンマ区切りで書くか、すべてのチェックを表す `all` を書く。
+- `// obrussa` で始まるコメントの形式が誤っている場合、未知のチェック名がある場合、理由がない場合は、終了コード 2 で失敗する。
+- 抑制した指摘の件数は出力の最後の行に `suppressed: N` として表示する。
+
+`DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
 
 ## インストール
 
@@ -80,7 +103,7 @@ action を使うには、次の準備が必要。
 - .NET 10 SDK 以上
 - 上記の `dotnet-coverage` などを、リポジトリのツールマニフェストに入れておく（action はマニフェストにあるバージョンを使う）。action より前のステップで `dotnet tool restore` を実行する
 
-action の参照はタグそのものではなく、リリースタグ（`v*`）のコミットの SHA で固定することを推奨する。リリースの間のコミットでは前回リリースのツールがインストールされるため、action と合わないことがある。
+action の参照はタグそのものではなく、リリースタグ（`v*`）のコミットの SHA で固定することを推奨する。リリースとリリースの間のコミットで固定すると、前回リリースのツールがインストールされるため、action とツールが合わないことがある。
 
 ```yaml
 - run: dotnet tool restore
