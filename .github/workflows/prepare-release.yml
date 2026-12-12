@@ -49,7 +49,8 @@ jobs:
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
-          git commit -am "Release v$VERSION"
+          # Empty when the version is already set (e.g. the first release of the initial version)
+          git commit -am "Release v$VERSION" --allow-empty
           git push origin "$BRANCH"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

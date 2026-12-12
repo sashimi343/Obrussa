@@ -44,6 +44,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # Release pull requests skip mutation testing, so they may change only VersionPrefix / VersionSuffix.
+      # The checkout is the merge commit, whose first parent is the base branch
+      - name: Check that the release pull request changes only the version
+        if: startsWith(github.head_ref, 'release/')
+        shell: bash
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          others=$(git diff -U0 HEAD^1 HEAD | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' \
+            | grep -vE '^[-+][[:space:]]*<Version(Prefix|Suffix)>[^<]*</Version(Prefix|Suffix)>[[:space:]]*$' || true)
+          if [ -n "$others" ] || { [ -n "$files" ] && [ "$files" != "Directory.Build.props" ]; }; then
+            echo "::error::A release pull request may change only VersionPrefix / VersionSuffix in Directory.Build.props"
+            printf '%s\n' "$files" "$others"
+            exit 1
+          fi
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -77,7 +94,7 @@ jobs:
             artifacts/*.nupkg
 
   # Mutation testing of the tool with the mutation action.
-  # Release pull requests only change the version number, so they skip it
+  # Release pull requests only change the version number (checked in test-quality), so they skip it
   mutation:
     needs: test-quality
     if: ${{ !startsWith(github.head_ref, 'release/') }}

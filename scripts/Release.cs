@@ -119,7 +119,8 @@ static int Fail(string message)
 // Numbers are kept as strings, so that any number of digits is compared correctly.
 sealed record SemVer(string[] Core, string[] Prerelease) : IComparable<SemVer>
 {
-    static readonly Regex Pattern = new(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?$");
+    // [0-9] and \z: \d matches any Unicode digit and $ allows a trailing newline
+    static readonly Regex Pattern = new(@"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?\z");
 
     public bool IsPrerelease => Prerelease.Length > 0;
 

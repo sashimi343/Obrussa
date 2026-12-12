@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # Draft releases are visible only with write access
+      pull-requests: read # Find the merge commit of the release pull request
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
@@ -29,6 +30,8 @@ jobs:
         with:
           global-json-file: global.json
 
+      # Release only on the push that merged the release pull request (or a re-run of its workflow run).
+      # A later push with the same version must not publish or tag a different commit after a partial failure
       - id: version
         run: |
           version=$(dotnet run scripts/Release.cs -- version | tail -n 1)
@@ -36,9 +39,17 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
             echo "v$version is already released"
             echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          merge=$(gh pr list --head "release/v$version" --base main --state merged --json mergeCommit --jq '.[0].mergeCommit.oid // ""')
+          if [[ "$merge" != "$GITHUB_SHA" ]]; then
+            echo "::warning::v$version is not released, but this commit is not the merge of the pull request from release/v$version. Run the Prepare release workflow, or re-run the Release workflow of that merge commit."
+            echo "release=false" >> "$GITHUB_OUTPUT"
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - if: steps.version.outputs.release == 'true'
         run: dotnet run scripts/Release.cs -- check
