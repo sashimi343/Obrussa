@@ -37,7 +37,7 @@ Use the thresholds agreed with the user. Without any, propose these (judged per 
 |---|---|---|
 | Branch coverage | 80% or more | dotnet-coverage + ReportGenerator + `obrussa coverage` (generated code excluded) |
 | Mutation score | 70% or more | Stryker.NET + `obrussa mutation` (equivalent and static mutants excluded; the score before the exclusions is shown too) |
-| Tests without assertion, Skip, Sleep, tautological assertions on mocks | 0 | `obrussa check` |
+| Tests without assertion, Skip, fixed delays (Thread.Sleep / Task.Delay), tautological assertions on mocks | 0 | `obrussa check` |
 | Untested public types, untested diagnostic IDs (if there are analyzers) | 0 | `obrussa check` |
 | Flaky tests | 0 | Run every test N times (default 10) |
 
@@ -73,7 +73,7 @@ Commands are in [references/measurement.md](references/measurement.md).
 4. Flaky test detection
 
 The static checks are heuristics on names. Read the source to rule out false positives before reporting a finding.
-**Never add `// obrussa disable` comments without the user's agreement**, even to make CI pass:
+**Never add `// obrussa disable` comments or `disabledChecks` entries in `obrussa.json` without the user's agreement**, even to make CI pass:
 report the finding and why you think it is a false positive, and let the user decide.
 
 ### 4. Triage the surviving mutants

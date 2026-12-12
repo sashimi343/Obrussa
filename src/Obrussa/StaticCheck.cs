@@ -27,18 +27,18 @@ internal static partial class SourceFiles
 /// Static checks of xUnit tests on syntax trees. Every check is a heuristic on names, not on symbols.
 /// <list type="bullet">
 /// <item>NoAssertion: a test that reaches no assertion (directly or via helpers in the same file)</item>
-/// <item>Sleep: Thread.Sleep / Task.Delay in test code</item>
+/// <item>FixedDelay: Thread.Sleep / Task.Delay in test code</item>
 /// <item>ConditionalLogic: if / for / foreach / while / do / switch in a test body (lambdas and local functions excluded)</item>
 /// <item>Skipped: a test with Skip = ...</item>
 /// <item>TautologicalAssertion: an assertion on a value from a mock (Moq / NSubstitute / FakeItEasy) that reaches
 /// no code under test, i.e. it only checks what the mock was set up to return</item>
-/// <item>DiagnosticNoPositive: a diagnostic ID of a DiagnosticAnalyzer that no test of that analyzer references</item>
-/// <item>AnalyzerNoNegative: a DiagnosticAnalyzer without a test that references no diagnostic ID</item>
+/// <item>DiagnosticUntested: a diagnostic ID of a DiagnosticAnalyzer that no test of that analyzer references</item>
+/// <item>NoDiagnosticCaseUntested: a DiagnosticAnalyzer without a test that references no diagnostic ID</item>
 /// <item>CodeFixUntested: a CodeFixProvider whose name no test references</item>
 /// <item>PublicTypeUntested: a public top-level type in src that no test references by name
 /// (static classes / interfaces: by a method or property name; abstract bases with a derived type in src are skipped)</item>
 /// </list>
-/// Findings can be suppressed with comments; see <see cref="Suppressions"/>.
+/// Findings can be suppressed with comments; see <see cref="Suppressions"/>. Whole checks can be disabled in obrussa.json.
 /// </summary>
 internal static partial class StaticCheck
 {
@@ -65,7 +65,7 @@ internal static partial class StaticCheck
             throw new CommandException($"Invalid diagnostic ID pattern: {e.Message}");
         }
 
-        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern);
+        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, config.DisabledChecks);
         foreach (var group in findings.GroupBy(f => f.Kind))
         {
             output.WriteLine($"## {group.Key} ({group.Count()})");
@@ -74,11 +74,12 @@ internal static partial class StaticCheck
                 output.WriteLine($"  {finding.Where}  {finding.What}");
             }
         }
-        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}");
+        var disabled = config.DisabledChecks.Count > 0 ? $", disabled: {string.Join(", ", config.DisabledChecks)}" : "";
+        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}{disabled}");
         return findings.Count == 0 ? Cli.Passed : Cli.Failed;
     }
 
-    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId)
+    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, IReadOnlyList<string> disabledChecks)
     {
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
@@ -89,6 +90,11 @@ internal static partial class StaticCheck
 
         void Add(string kind, SyntaxNode n, string what)
         {
+            if (disabledChecks.Contains(kind))
+            {
+                return;
+            }
+
             var line = n.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             if (suppressions[n.SyntaxTree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && s.From <= line && line <= s.To))
             {
@@ -149,7 +155,7 @@ internal static partial class StaticCheck
                 var s = i.Expression.ToString();
                 if (s.EndsWith("Thread.Sleep", StringComparison.Ordinal) || s.EndsWith("Task.Delay", StringComparison.Ordinal))
                 {
-                    Add("Sleep", i, s);
+                    Add("FixedDelay", i, s);
                 }
             }
         }
@@ -170,12 +176,12 @@ internal static partial class StaticCheck
             {
                 if (!mine.Any(t => t.Method.DescendantNodes().OfType<IdentifierNameSyntax>().Any(i => i.Identifier.Text == id)))
                 {
-                    Add("DiagnosticNoPositive", analyzer, $"{name}: {id}");
+                    Add("DiagnosticUntested", analyzer, $"{name}: {id}");
                 }
             }
             if (!mine.Any(t => !MentionsDiagnostic(t.Method)))
             {
-                Add("AnalyzerNoNegative", analyzer, name);
+                Add("NoDiagnosticCaseUntested", analyzer, name);
             }
         }
 
@@ -225,7 +231,7 @@ internal static partial class StaticCheck
     private static string Relative(string root, SyntaxTree tree) => Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/');
 
     public static readonly string[] Kinds =
-        ["NoAssertion", "Sleep", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticNoPositive", "AnalyzerNoNegative", "CodeFixUntested", "PublicTypeUntested"];
+        ["NoAssertion", "FixedDelay", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested"];
 
     /// <summary>
     /// Line ranges suppressed by comments, in the style of Stryker.NET:

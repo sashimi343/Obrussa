@@ -15,6 +15,8 @@ internal sealed record ObrussaConfig
         AllowTrailingCommas = true,
         // A misspelled property would otherwise be ignored silently
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        // null for a non-nullable property (e.g. "disabledChecks": null) would otherwise crash later
+        RespectNullableAnnotations = true,
     };
 
     /// <summary>Directory of the product code, relative to the root.</summary>
@@ -29,10 +31,13 @@ internal sealed record ObrussaConfig
     public Thresholds Defaults { get; init; } = new();
 
     /// <summary>Projects (csproj names) under src that are not measured, e.g. a packaging project without code.</summary>
-    public IReadOnlyList<string> Ignore { get; init; } = [];
+    public IReadOnlyList<string> IgnoreProjects { get; init; } = [];
 
     /// <summary>Settings that differ from the defaults, by csproj name.</summary>
     public IReadOnlyDictionary<string, ProjectConfig> Projects { get; init; } = new Dictionary<string, ProjectConfig>();
+
+    /// <summary>Static checks (see <see cref="StaticCheck.Kinds"/>) that are not run.</summary>
+    public IReadOnlyList<string> DisabledChecks { get; init; } = [];
 
     public static ObrussaConfig Load(string? path, string root)
     {
@@ -42,14 +47,23 @@ internal sealed record ObrussaConfig
             return path is null ? new ObrussaConfig() : throw new CommandException($"Configuration not found: {file}");
         }
 
+        ObrussaConfig config;
         try
         {
-            return JsonSerializer.Deserialize<ObrussaConfig>(File.ReadAllText(file), JsonOptions) ?? new ObrussaConfig();
+            config = JsonSerializer.Deserialize<ObrussaConfig>(File.ReadAllText(file), JsonOptions) ?? new ObrussaConfig();
         }
         catch (JsonException e)
         {
             throw new CommandException($"Invalid configuration {file}: {e.Message}");
         }
+
+        var unknown = config.DisabledChecks.Except(StaticCheck.Kinds).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new CommandException($"Unknown checks in disabledChecks of {file}: {string.Join(", ", unknown)} (known: {string.Join(", ", StaticCheck.Kinds)})");
+        }
+
+        return config;
     }
 
     public string SrcPath(string root) => Path.GetFullPath(Src, root);
@@ -82,13 +96,13 @@ internal sealed record ObrussaConfig
             .Select(Path.GetFileNameWithoutExtension)
             .OfType<string>()
             .ToHashSet();
-        var unknown = Projects.Keys.Concat(Ignore).Where(n => !names.Contains(n)).Order(StringComparer.Ordinal).ToList();
+        var unknown = Projects.Keys.Concat(IgnoreProjects).Where(n => !names.Contains(n)).Order(StringComparer.Ordinal).ToList();
         if (unknown.Count > 0)
         {
             throw new CommandException($"Projects in {FileName} not found under {Src}: {string.Join(", ", unknown)}");
         }
 
-        return names.Except(Ignore).Order(StringComparer.Ordinal).Select(Settings).ToList();
+        return names.Except(IgnoreProjects).Order(StringComparer.Ordinal).Select(Settings).ToList();
     }
 }
 
