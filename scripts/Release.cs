@@ -1,11 +1,12 @@
 // Release helper used by the release workflows. Run from the repository root:
 //   dotnet run scripts/Release.cs -- version              Print the version (VersionPrefix[-VersionSuffix] in Directory.Build.props)
-//   dotnet run scripts/Release.cs -- prepare <version>    Set VersionPrefix / VersionSuffix in Directory.Build.props
+//   dotnet run scripts/Release.cs -- prepare <version>    Set VersionPrefix / VersionSuffix in Directory.Build.props and the version of the plugin
 //   dotnet run scripts/Release.cs -- check [--pr <dir>]   Check that the repository is ready to release its version
 // Exit code 1 when the version is invalid or any check fails.
 //
 // check
 //   - The version is a valid SemVer and greater than every v* tag on origin
+//   - The version of the plugin (plugins/obrussa/.claude-plugin/plugin.json) is the same
 //   - --pr <dir>: the v<version> tag does not exist, and no package in <dir> (*.nupkg) has the version on nuget.org.
 //     Not checked when publishing, so that a partially failed publish can be re-run.
 #:property PublishAot=false
@@ -16,6 +17,9 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 const string PropsPath = "Directory.Build.props";
+const string PluginPath = "plugins/obrussa/.claude-plugin/plugin.json";
+// Replaced as text to keep the formatting of plugin.json. Its only "version" is the top-level one
+const string PluginVersionPattern = "(\"version\"\\s*:\\s*\")([^\"]*)(\")";
 
 switch (args)
 {
@@ -47,6 +51,11 @@ int Prepare(string version)
         $"{m.Groups[1].Value}<VersionPrefix>{prefix}</VersionPrefix>"
         + (suffix is null ? "" : $"{nl}{m.Groups[1].Value}<VersionSuffix>{suffix}</VersionSuffix>"));
     if (updated != text) File.WriteAllText(PropsPath, updated);
+
+    var plugin = File.ReadAllText(PluginPath);
+    if (!Regex.IsMatch(plugin, PluginVersionPattern)) return Fail($"No version in {PluginPath}");
+    var updatedPlugin = Regex.Replace(plugin, PluginVersionPattern, m => $"{m.Groups[1].Value}{version}{m.Groups[3].Value}");
+    if (updatedPlugin != plugin) File.WriteAllText(PluginPath, updatedPlugin);
     return 0;
 }
 
@@ -56,6 +65,8 @@ int Check(string? nupkgDir)
     var version = ReadVersion();
     if (SemVer.Parse(version) is not { } semVer) return Fail($"Not a valid SemVer: {version}");
     if (ValidateAgainstTags(semVer, allowExistingTag: nupkgDir is null) is { } tagError) errors.Add(tagError);
+    var pluginVersion = Regex.Match(File.ReadAllText(PluginPath), PluginVersionPattern).Groups[2].Value;
+    if (pluginVersion != version) errors.Add($"The version in {PluginPath} is '{pluginVersion}', not {version}");
 
     if (nupkgDir is not null)
     {
