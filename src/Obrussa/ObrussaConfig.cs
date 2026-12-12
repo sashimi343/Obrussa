@@ -34,6 +34,9 @@ internal sealed record ObrussaConfig
     /// <summary>Settings that differ from the defaults, by csproj name.</summary>
     public IReadOnlyDictionary<string, ProjectConfig> Projects { get; init; } = new Dictionary<string, ProjectConfig>();
 
+    /// <summary>Static checks (see <see cref="StaticCheck.Kinds"/>) that are not run.</summary>
+    public IReadOnlyList<string> DisabledChecks { get; init; } = [];
+
     public static ObrussaConfig Load(string? path, string root)
     {
         var file = path is null ? Path.Combine(root, FileName) : Path.GetFullPath(path);
@@ -42,14 +45,23 @@ internal sealed record ObrussaConfig
             return path is null ? new ObrussaConfig() : throw new CommandException($"Configuration not found: {file}");
         }
 
+        ObrussaConfig config;
         try
         {
-            return JsonSerializer.Deserialize<ObrussaConfig>(File.ReadAllText(file), JsonOptions) ?? new ObrussaConfig();
+            config = JsonSerializer.Deserialize<ObrussaConfig>(File.ReadAllText(file), JsonOptions) ?? new ObrussaConfig();
         }
         catch (JsonException e)
         {
             throw new CommandException($"Invalid configuration {file}: {e.Message}");
         }
+
+        var unknown = config.DisabledChecks.Except(StaticCheck.Kinds).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new CommandException($"Unknown checks in disabledChecks of {file}: {string.Join(", ", unknown)} (known: {string.Join(", ", StaticCheck.Kinds)})");
+        }
+
+        return config;
     }
 
     public string SrcPath(string root) => Path.GetFullPath(Src, root);

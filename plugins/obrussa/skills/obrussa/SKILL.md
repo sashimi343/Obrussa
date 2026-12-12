@@ -73,7 +73,7 @@ Commands are in [references/measurement.md](references/measurement.md).
 4. Flaky test detection
 
 The static checks are heuristics on names. Read the source to rule out false positives before reporting a finding.
-**Never add `// obrussa disable` comments without the user's agreement**, even to make CI pass:
+**Never add `// obrussa disable` comments or `disabledChecks` entries in `obrussa.json` without the user's agreement**, even to make CI pass:
 report the finding and why you think it is a false positive, and let the user decide.
 
 ### 4. Triage the surviving mutants

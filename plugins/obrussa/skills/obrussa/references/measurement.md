@@ -103,6 +103,8 @@ obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-patt
   but always read the source before acting on a finding.
 - Findings can be suppressed with `// obrussa disable [once] <checks|all> : <reason>` / `// obrussa restore <checks|all>` (see the README).
   Add one only with the user's agreement; existing ones show up as `suppressed: N` in the last line of the output.
+- Whole checks can be disabled with `"disabledChecks": ["<check>", ...]` in `obrussa.json`; they show up as `disabled: ...` in the last line.
+  This hides real problems too, so add one only with the user's agreement.
 
 ## Mutation testing (Stryker.NET)
 

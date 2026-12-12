@@ -38,7 +38,7 @@ internal static partial class SourceFiles
 /// <item>PublicTypeUntested: a public top-level type in src that no test references by name
 /// (static classes / interfaces: by a method or property name; abstract bases with a derived type in src are skipped)</item>
 /// </list>
-/// Findings can be suppressed with comments; see <see cref="Suppressions"/>.
+/// Findings can be suppressed with comments; see <see cref="Suppressions"/>. Whole checks can be disabled in obrussa.json.
 /// </summary>
 internal static partial class StaticCheck
 {
@@ -65,7 +65,7 @@ internal static partial class StaticCheck
             throw new CommandException($"Invalid diagnostic ID pattern: {e.Message}");
         }
 
-        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern);
+        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, config.DisabledChecks);
         foreach (var group in findings.GroupBy(f => f.Kind))
         {
             output.WriteLine($"## {group.Key} ({group.Count()})");
@@ -74,11 +74,12 @@ internal static partial class StaticCheck
                 output.WriteLine($"  {finding.Where}  {finding.What}");
             }
         }
-        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}");
+        var disabled = config.DisabledChecks.Count > 0 ? $", disabled: {string.Join(", ", config.DisabledChecks)}" : "";
+        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}{disabled}");
         return findings.Count == 0 ? Cli.Passed : Cli.Failed;
     }
 
-    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId)
+    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, IReadOnlyList<string> disabledChecks)
     {
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
@@ -89,6 +90,11 @@ internal static partial class StaticCheck
 
         void Add(string kind, SyntaxNode n, string what)
         {
+            if (disabledChecks.Contains(kind))
+            {
+                return;
+            }
+
             var line = n.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             if (suppressions[n.SyntaxTree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && s.From <= line && line <= s.To))
             {

@@ -51,6 +51,8 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
 
+プロジェクトとして採用しないチェックは、コメントではなく `obrussa.json` の `disabledChecks` で丸ごと無効にできる（[設定](#設定)を参照）。無効にしたチェックは出力の最後の行に `disabled: ...` として表示する。
+
 ## インストール
 
 .NET 10 SDK 以上が必要。ツールは .NET 11 など新しいランタイムしかない環境でも動く。
@@ -73,6 +75,7 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
   "ignore": ["MyLib.Package"],
+  "disabledChecks": ["PublicTypeUntested"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -86,6 +89,7 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
 | `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | `src` にある Roslyn アナライザの診断 ID の形式（正規表現） |
 | `defaults` | 80 / 70 | 全プロジェクトに適用する閾値（%） |
 | `ignore` | なし | 計測しない `src` 配下のプロジェクト（csproj 名）。コードのないパッケージ用プロジェクトなど |
+| `disabledChecks` | なし | 実行しない静的チェックの名前（`all` は書けない。未知の名前はエラー） |
 | `projects` | なし | 既定と異なる設定（csproj 名ごと） |
 | `projects.*.testDir` | `<name>.Tests` | Stryker を実行するテストプロジェクトのディレクトリ（`tests` からの相対パス） |
 | `projects.*.testProjects` | なし | Stryker に渡すテストプロジェクト（`testDir` からの相対パス） |

@@ -51,6 +51,8 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
 
+To turn off a check that your project does not adopt, disable it as a whole with `disabledChecks` in `obrussa.json` instead of comments (see [Configuration](#configuration)). The disabled checks are shown in the last line of the output as `disabled: ...`.
+
 ## Install
 
 Requires the .NET 10 SDK or later. The tool also runs where only a newer runtime, such as .NET 11, is installed.
@@ -73,6 +75,7 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
   "ignore": ["MyLib.Package"],
+  "disabledChecks": ["PublicTypeUntested"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -86,6 +89,7 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
 | `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | Form of the diagnostic IDs of Roslyn analyzers in `src` (a regular expression) |
 | `defaults` | 80 / 70 | Thresholds (%) applied to every project |
 | `ignore` | none | Projects under `src` (csproj names) that are not measured, e.g. a packaging project without code |
+| `disabledChecks` | none | Names of static checks that are not run (`all` is not allowed; unknown names are errors) |
 | `projects` | none | Settings that differ from the defaults, by csproj name |
 | `projects.*.testDir` | `<name>.Tests` | Directory of the test project to run Stryker in (relative to `tests`) |
 | `projects.*.testProjects` | none | Test projects to pass to Stryker (relative to `testDir`) |

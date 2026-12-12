@@ -377,6 +377,22 @@ public sealed class StaticCheckTests : IDisposable
     }
 
     [Fact]
+    public void Does_not_report_the_checks_disabled_in_the_configuration()
+    {
+        Test("""
+            [Fact] public void A() { }
+            [Fact(Skip = "x")] public void B() { System.Threading.Thread.Sleep(1); }
+            """).Write("obrussa.json", """{ "disabledChecks": ["NoAssertion", "Sleep"] }""");
+
+        var (_, output, _) = repo.Run("check");
+
+        Assert.Empty(Findings("NoAssertion"));
+        Assert.Empty(Findings("Sleep"));
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:4  SampleTests.B"], Findings("Skipped"));
+        Assert.Contains("findings: 1, suppressed: 0, disabled: NoAssertion, Sleep", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Accepts_a_tests_directory_inside_the_src_directory()
     {
         repo.Write("src/Lib/A.cs", "public class Used { }")
