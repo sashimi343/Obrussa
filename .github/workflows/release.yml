@@ -110,3 +110,21 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           VERSION: ${{ needs.check.outputs.version }}
+
+      # Lets users pin the actions to the major tag (e.g. v1), which follows the latest stable release from v1.0.0 on.
+      # The tag ruleset allows only this App (and admins) to update and force-move v* tags
+      - name: Move the major tag
+        run: |
+          if [[ "$VERSION" == *-* || "$VERSION" == 0.* ]]; then
+            echo "No major tag for v$VERSION"
+            exit 0
+          fi
+          tag="v${VERSION%%.*}"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          fi
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.check.outputs.version }}
