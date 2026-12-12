@@ -376,6 +376,18 @@ public sealed class StaticCheckTests : IDisposable
         Assert.Empty(Findings("PublicTypeUntested"));
     }
 
+    [Fact]
+    public void Accepts_a_tests_directory_inside_the_src_directory()
+    {
+        repo.Write("src/Lib/A.cs", "public class Used { }")
+            .Write("src/tests/T.cs", "internal class T { [Fact] public void A() { new Used(); Assert.True(true); } }");
+
+        var (exitCode, output, _) = repo.Run("check", "--src", "src", "--tests", "src/tests");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Test methods: 1, findings: 0", output, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("// obrussa disable NoAssertion", "without a reason")]
     [InlineData("// obrussa disable NoAsertion : typo", "Unknown check 'NoAsertion'")]

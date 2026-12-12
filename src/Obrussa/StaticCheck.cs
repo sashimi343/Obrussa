@@ -83,7 +83,8 @@ internal static partial class StaticCheck
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
         var findings = new List<Finding>();
-        var suppressions = tests.Concat(sources).ToDictionary(r => r.SyntaxTree.FilePath, r => Suppressions(root, r));
+        // a file is in both lists when the tests directory is inside the src directory
+        var suppressions = tests.Concat(sources).DistinctBy(r => r.SyntaxTree.FilePath).ToDictionary(r => r.SyntaxTree.FilePath, r => Suppressions(root, r));
         var suppressed = 0;
 
         void Add(string kind, SyntaxNode n, string what)
