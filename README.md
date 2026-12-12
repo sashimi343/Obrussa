@@ -165,6 +165,18 @@ Every action also writes its result to the job summary.
 
 You can build the `project` matrix from `obrussa.json` with `obrussa matrix`.
 
+## Versioning
+
+Obrussa follows [Semantic Versioning](https://semver.org/). A new version can fail your CI even if you change nothing in your repository, for example by adding a check. The version number tells you which updates can do that.
+
+| Version | Changes |
+|---|---|
+| major | Incompatible changes to the check names, the properties and defaults of `obrussa.json`, the exit codes, the command-line arguments, the JSON output, the output of `obrussa matrix`, or the inputs and outputs of the actions |
+| minor | New checks, checks that find more problems, and compatible new features. These can fail your CI |
+| patch | Bug fixes that add no findings, such as a fix of a false positive |
+
+Pinning an action to a commit SHA also pins the tool, because the action installs the version of the tool in that commit (see [GitHub Actions](#github-actions)). To take a new version, update the SHA. Do not use the `version` input to install a version of the tool that differs from the action's, because the action may pass arguments that the tool does not know.
+
 ## AI agent skill
 
 [`plugins/obrussa/skills/obrussa`](plugins/obrussa/skills/obrussa) is a skill that guides an AI agent through:
