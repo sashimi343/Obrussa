@@ -332,7 +332,7 @@ public sealed class StaticCheckTests : IDisposable
 
         Assert.Equal(1, exitCode);
         Assert.Equal("""
-            {"testMethods":3,"suppressed":1,"disabled":["Skipped"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"},{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":5,"message":"SampleTests.C"},{"kind":"FixedDelay","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"System.Threading.Thread.Sleep"}]}
+            {"testMethods":3,"suppressed":1,"disabled":["Skipped"],"disabledByProject":{},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"},{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":5,"message":"SampleTests.C"},{"kind":"FixedDelay","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"System.Threading.Thread.Sleep"}]}
             """, output.TrimEnd());
     }
 
@@ -344,7 +344,7 @@ public sealed class StaticCheckTests : IDisposable
         var (exitCode, output, _) = repo.Run("check", "--format", "json");
 
         Assert.Equal(0, exitCode);
-        Assert.Equal("""{"testMethods":1,"suppressed":0,"disabled":[],"findings":[]}""", output.TrimEnd());
+        Assert.Equal("""{"testMethods":1,"suppressed":0,"disabled":[],"disabledByProject":{},"findings":[]}""", output.TrimEnd());
     }
 
     [Fact]
@@ -418,6 +418,58 @@ public sealed class StaticCheckTests : IDisposable
         Assert.Empty(Findings("FixedDelay"));
         Assert.Equal(["tests/Lib.Tests/SampleTests.cs:4  SampleTests.B"], Findings("Skipped"));
         Assert.Contains("findings: 1, suppressed: 0, disabled: NoAssertion, FixedDelay", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Does_not_report_the_checks_disabled_for_the_project_that_owns_the_src_file()
+    {
+        repo.Project("src/A/A.csproj").Project("src/A/Inner/Inner.csproj").Project("src/B/B.csproj")
+            .Write("src/A/X.cs", "public class InA { }")
+            .Write("src/A/Inner/X.cs", "public class InInner { }")
+            .Write("src/B/X.cs", "public class InB { }")
+            .Write("tests/A.Tests/T.cs", "public class T { [Fact] public void A() => Assert.True(true); }")
+            .Write("obrussa.json", """{ "projects": { "A": { "disabledChecks": ["PublicTypeUntested"] } } }""");
+
+        Assert.Equal(["src/A/Inner/X.cs:1  InInner", "src/B/X.cs:1  InB"], Findings("PublicTypeUntested"));
+    }
+
+    [Fact]
+    public void Does_not_report_the_checks_disabled_for_every_project_that_owns_the_test_directory()
+    {
+        repo.Project("src/A/A.csproj").Project("src/B/B.csproj").Project("src/C/C.csproj")
+            .Write("src/A/X.cs", "internal class X { }")
+            .Write("tests/A.Tests/T.cs", "public class TA { [Fact] public void A() { } }")
+            .Write("tests/Shared.Tests/T.cs", "public class TS { [Fact] public void A() { } }")
+            .Write("tests/Other/T.cs", "public class TO { [Fact] public void A() { } [Fact(Skip = \"x\")] public void B() => Assert.True(true); }")
+            .Write("obrussa.json", """
+                {
+                  "disabledChecks": ["Skipped"],
+                  "projects": {
+                    "A": { "disabledChecks": ["NoAssertion"] },
+                    "B": { "testDir": "Shared.Tests", "disabledChecks": ["NoAssertion"] },
+                    "C": { "testDir": "Shared.Tests" }
+                  }
+                }
+                """);
+
+        Assert.Equal(["tests/Other/T.cs:1  TO.A", "tests/Shared.Tests/T.cs:1  TS.A"], Findings("NoAssertion"));
+        Assert.Contains("disabled: Skipped; A: NoAssertion; B: NoAssertion", repo.Run("check").Output, StringComparison.Ordinal);
+        Assert.Contains("""
+            "disabled":["Skipped"],"disabledByProject":{"A":["NoAssertion"],"B":["NoAssertion"]}
+            """, repo.Run("check", "--format", "json").Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rejects_disabled_checks_for_a_project_not_found_under_src()
+    {
+        repo.Project("src/A/A.csproj").Write("tests/T.cs", "")
+            .Write("obrussa.json", """{ "projects": { "Missing": { "disabledChecks": ["NoAssertion"] } } }""");
+
+        var (exitCode, _, error) = repo.Run("check");
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("not found under", error, StringComparison.Ordinal);
+        Assert.Contains("Missing", error, StringComparison.Ordinal);
     }
 
     [Fact]
