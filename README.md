@@ -122,6 +122,8 @@ Before using the actions, prepare the following:
 
 We recommend pinning the actions to the commit SHA of a release tag (`v*`) instead of the tag itself. If you pin a commit between two releases, the previous release of the tool is installed, and the tool may not match the action.
 
+From v1.0.0 on, you can also use the major tag (e.g. `@v1`). It moves to the latest stable release of that major version (prereleases excluded), so you get new minor and patch versions without updating the reference. Because a tag can point to another commit later, pinning to a SHA is safer.
+
 ```yaml
 - run: dotnet tool restore
 - run: dotnet build MySolution.slnx -c Debug
@@ -175,7 +177,7 @@ Obrussa follows [Semantic Versioning](https://semver.org/). A new version can fa
 | minor | New checks, checks that find more problems, and compatible new features. These can fail your CI |
 | patch | Bug fixes that add no findings, such as a fix of a false positive |
 
-Pinning an action to a commit SHA also pins the tool, because the action installs the version of the tool in that commit (see [GitHub Actions](#github-actions)). To take a new version, update the SHA. Do not use the `version` input to install a version of the tool that differs from the action's, because the action may pass arguments that the tool does not know.
+Pinning an action to a commit SHA also pins the tool, because the action installs the version of the tool in that commit (see [GitHub Actions](#github-actions)). To take a new version, update the SHA. With the major tag (e.g. `@v1`), new minor versions are taken automatically, so they can fail your CI. Do not use the `version` input to install a version of the tool that differs from the action's, because the action may pass arguments that the tool does not know.
 
 ## AI agent skill
 

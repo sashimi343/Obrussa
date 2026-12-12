@@ -64,7 +64,7 @@ jobs:
             args+=(--prerelease)
           else
             # Include the changes released in prereleases since the latest stable release
-            start=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##' | grep -v -- - | sort -V | tail -n 1)
+            start=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
             [[ -n "$start" ]] && args+=(--notes-start-tag "$start")
           fi
           gh release create "v$VERSION" "${args[@]}"
