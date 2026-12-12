@@ -1,0 +1,123 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Obrussa;
+
+/// <summary>The contents of obrussa.json. Every property is optional.</summary>
+internal sealed record ObrussaConfig
+{
+    public const string FileName = "obrussa.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        // A misspelled property would otherwise be ignored silently
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
+    /// <summary>Directory of the product code, relative to the root.</summary>
+    public string Src { get; init; } = "src";
+
+    /// <summary>Directory of the tests, relative to the root.</summary>
+    public string Tests { get; init; } = "tests";
+
+    /// <summary>Form of the diagnostic IDs of Roslyn analyzers in src (narrow it to your prefix to reduce false positives).</summary>
+    public string DiagnosticIdPattern { get; init; } = @"^[A-Z]+\d{3,}$";
+
+    public Thresholds Defaults { get; init; } = new();
+
+    /// <summary>Projects (csproj names) under src that are not measured, e.g. a packaging project without code.</summary>
+    public IReadOnlyList<string> Ignore { get; init; } = [];
+
+    /// <summary>Settings that differ from the defaults, by csproj name.</summary>
+    public IReadOnlyDictionary<string, ProjectConfig> Projects { get; init; } = new Dictionary<string, ProjectConfig>();
+
+    public static ObrussaConfig Load(string? path, string root)
+    {
+        var file = path is null ? Path.Combine(root, FileName) : Path.GetFullPath(path);
+        if (!File.Exists(file))
+        {
+            return path is null ? new ObrussaConfig() : throw new CommandException($"Configuration not found: {file}");
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ObrussaConfig>(File.ReadAllText(file), JsonOptions) ?? new ObrussaConfig();
+        }
+        catch (JsonException e)
+        {
+            throw new CommandException($"Invalid configuration {file}: {e.Message}");
+        }
+    }
+
+    public string SrcPath(string root) => Path.GetFullPath(Src, root);
+
+    public string TestsPath(string root) => Path.GetFullPath(Tests, root);
+
+    /// <summary>The settings of a project, with the defaults applied.</summary>
+    public ProjectSettings Settings(string name)
+    {
+        Projects.TryGetValue(name, out var project);
+        return new ProjectSettings(
+            name,
+            $"{Tests.Replace('\\', '/').TrimEnd('/')}/{project?.TestDir ?? $"{name}.Tests"}",
+            project?.TestProjects ?? [],
+            project?.BranchCoverage ?? Defaults.BranchCoverage,
+            project?.MutationScore ?? Defaults.MutationScore);
+    }
+
+    /// <summary>Every csproj under src except the ignored ones, in name order.</summary>
+    public IReadOnlyList<ProjectSettings> ResolveProjects(string root)
+    {
+        var src = SrcPath(root);
+        if (!Directory.Exists(src))
+        {
+            throw new CommandException($"Directory not found: {src} (set \"src\" in {FileName})");
+        }
+
+        var names = Directory.EnumerateFiles(src, "*.csproj", SearchOption.AllDirectories)
+            .Where(p => !SourceFiles.IsBuildOutput(p))
+            .Select(Path.GetFileNameWithoutExtension)
+            .OfType<string>()
+            .ToHashSet();
+        var unknown = Projects.Keys.Concat(Ignore).Where(n => !names.Contains(n)).Order(StringComparer.Ordinal).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new CommandException($"Projects in {FileName} not found under {Src}: {string.Join(", ", unknown)}");
+        }
+
+        return names.Except(Ignore).Order(StringComparer.Ordinal).Select(Settings).ToList();
+    }
+}
+
+internal sealed record Thresholds
+{
+    /// <summary>Minimum branch coverage (%).</summary>
+    public double BranchCoverage { get; init; } = 80;
+
+    /// <summary>Minimum mutation score (%), after excluding equivalent and static mutants.</summary>
+    public double MutationScore { get; init; } = 70;
+}
+
+internal sealed record ProjectConfig
+{
+    /// <summary>Test project directory to run Stryker in, relative to the tests directory (default: &lt;name&gt;.Tests).</summary>
+    public string? TestDir { get; init; }
+
+    /// <summary>Test projects to pass to Stryker, relative to the test directory (default: Stryker finds the one in the directory).</summary>
+    public IReadOnlyList<string>? TestProjects { get; init; }
+
+    public double? BranchCoverage { get; init; }
+
+    public double? MutationScore { get; init; }
+}
+
+/// <param name="TestDir">Relative to the root, with forward slashes.</param>
+internal sealed record ProjectSettings(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("testDir")] string TestDir,
+    [property: JsonPropertyName("testProjects")] IReadOnlyList<string> TestProjects,
+    [property: JsonPropertyName("branchCoverage")] double BranchCoverage,
+    [property: JsonPropertyName("mutationScore")] double MutationScore);

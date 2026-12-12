@@ -1,0 +1,60 @@
+name: Obrussa coverage
+description: Runs the tests under dotnet-coverage, reports with ReportGenerator, and checks the branch coverage of every project under src.
+
+inputs:
+  test-command:
+    description: Command that runs the tests, e.g. "dotnet test -c Debug --no-build". Build in Debug so that branches are not optimized away.
+    required: true
+  assembly-filters:
+    description: ReportGenerator assembly filters, e.g. "+MyCompany.*;-*.Tests".
+    required: true
+  class-filters:
+    description: ReportGenerator class filters. The default excludes source generated code (Regex, OpenAPI, ...).
+    default: -System.*;-Microsoft.*
+  root:
+    description: Repository root.
+    default: .
+  config:
+    description: Configuration file. Default is <root>/obrussa.json if it exists.
+    default: ''
+  output-dir:
+    description: Directory to write test.log, coverage.cobertura.xml, coverage/ (the report) and coverage-check.txt to.
+    default: TestResults
+
+runs:
+  using: composite
+  steps:
+    # dotnet-coverage and reportgenerator come from the caller's tool manifest (dotnet tool restore)
+    - name: Test with coverage
+      shell: bash
+      env:
+        TEST_COMMAND: ${{ inputs.test-command }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        mkdir -p "$OUTPUT_DIR"
+        dotnet dotnet-coverage collect "$TEST_COMMAND" -f cobertura -o "$OUTPUT_DIR/coverage.cobertura.xml" | tee "$OUTPUT_DIR/test.log"
+
+    - name: Coverage report
+      shell: bash
+      env:
+        ASSEMBLY_FILTERS: ${{ inputs.assembly-filters }}
+        CLASS_FILTERS: ${{ inputs.class-filters }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: >-
+        dotnet reportgenerator "-reports:$OUTPUT_DIR/coverage.cobertura.xml" "-targetdir:$OUTPUT_DIR/coverage"
+        "-reporttypes:TextSummary;JsonSummary;MarkdownSummaryGithub;Html"
+        "-assemblyfilters:$ASSEMBLY_FILTERS" "-classfilters:$CLASS_FILTERS"
+
+    - name: Check branch coverage
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CONFIG: ${{ inputs.config }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        args=(--root "$ROOT")
+        if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
+        status=0
+        dotnet run -c Release -v q --project "$GITHUB_ACTION_PATH/../../src/Obrussa/Obrussa.csproj" -- coverage "$OUTPUT_DIR/coverage/Summary.json" "${args[@]}" | tee "$OUTPUT_DIR/coverage-check.txt" || status=$?
+        { echo '### Branch coverage'; echo '```'; cat "$OUTPUT_DIR/coverage-check.txt"; echo '```'; cat "$OUTPUT_DIR/coverage/SummaryGithub.md"; } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"

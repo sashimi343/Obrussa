@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Runs on newer runtimes too (e.g. a repository whose SDK is .NET 11) -->
+    <RollForward>Major</RollForward>
+
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>obrussa</ToolCommandName>
+    <PackageId>Sashimi343.Obrussa</PackageId>
+    <Description>Test quality gates for .NET + xUnit: static test checks, per-project branch coverage and mutation score (Stryker.NET) thresholds.</Description>
+    <PackageTags>testing;test-quality;mutation-testing;stryker;coverage;xunit</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Obrussa.Tests" />
+  </ItemGroup>
+
+</Project>

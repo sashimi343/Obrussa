@@ -1,0 +1,72 @@
+name: Obrussa mutation
+description: Runs Stryker.NET for one project under src and checks its mutation score, excluding ConfigureAwait equivalents and static mutants.
+
+inputs:
+  project:
+    description: Project under src (csproj name). Its test directory, test projects and threshold come from the configuration.
+    required: true
+  stryker-config:
+    description: Stryker.NET configuration file.
+    default: stryker-config.json
+  root:
+    description: Repository root.
+    default: .
+  config:
+    description: Configuration file. Default is <root>/obrussa.json if it exists.
+    default: ''
+
+outputs:
+  report-dir:
+    description: The StrykerOutput directory (reports and summary.txt), to upload as an artifact.
+    value: ${{ steps.stryker.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    # dotnet-stryker comes from the caller's tool manifest (dotnet tool restore)
+    - name: Run Stryker
+      id: stryker
+      shell: pwsh
+      env:
+        PROJECT: ${{ inputs.project }}
+        STRYKER_CONFIG: ${{ inputs.stryker-config }}
+        ROOT: ${{ inputs.root }}
+        CONFIG: ${{ inputs.config }}
+      run: |
+        $obrussa = Join-Path $env:GITHUB_ACTION_PATH ../../src/Obrussa/Obrussa.csproj
+        $common = @('--root', $env:ROOT) + ($env:CONFIG ? @('--config', $env:CONFIG) : @())
+        $json = dotnet run -c Release -v q --project $obrussa -- matrix --project $env:PROJECT @common
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $settings = ($json | Select-Object -Last 1 | ConvertFrom-Json)[0]
+        $strykerConfig = [IO.Path]::GetFullPath($env:STRYKER_CONFIG)
+        $testDir = Join-Path $env:ROOT $settings.testDir
+
+        Push-Location $testDir
+        # Build the test projects first: on a fresh checkout, Stryker's analysis of several test projects
+        # intermittently fails (the failed one is left out of the run, and its tests do not count)
+        foreach ($testProject in @('.') + @($settings.testProjects)) {
+          dotnet build $testProject
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
+        $testProjects = @($settings.testProjects | ForEach-Object { '--test-project', $_ })
+        dotnet dotnet-stryker -f $strykerConfig --project "$($settings.name).csproj" @testProjects
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Pop-Location
+
+        "report-dir=$(Join-Path $testDir StrykerOutput)" >> $env:GITHUB_OUTPUT
+
+    - name: Check mutation score
+      shell: pwsh
+      env:
+        PROJECT: ${{ inputs.project }}
+        REPORT_DIR: ${{ steps.stryker.outputs.report-dir }}
+        ROOT: ${{ inputs.root }}
+        CONFIG: ${{ inputs.config }}
+      run: |
+        $obrussa = Join-Path $env:GITHUB_ACTION_PATH ../../src/Obrussa/Obrussa.csproj
+        $common = @('--root', $env:ROOT) + ($env:CONFIG ? @('--config', $env:CONFIG) : @())
+        $summary = dotnet run -c Release -v q --project $obrussa -- mutation $env:REPORT_DIR @common
+        $status = $LASTEXITCODE
+        $summary | Tee-Object (Join-Path $env:REPORT_DIR summary.txt)
+        @("### Mutation: $env:PROJECT", '```') + $summary + '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+        exit $status

@@ -1,0 +1,198 @@
+namespace Obrussa.Tests;
+
+public sealed class StaticCheckTests : IDisposable
+{
+    private readonly TempRepository repo = new();
+
+    public void Dispose() => repo.Dispose();
+
+    private List<string> Findings(string kind)
+    {
+        var (exitCode, output, _) = repo.Run("check");
+        var lines = output.Split('\n', StringSplitOptions.TrimEntries);
+        var start = Array.FindIndex(lines, l => l.StartsWith($"## {kind} (", StringComparison.Ordinal));
+        var found = start < 0 ? [] : lines.Skip(start + 1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal) && !l.StartsWith("Test methods:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(output.Contains("findings: 0", StringComparison.Ordinal) ? 0 : 1, exitCode);
+        return found;
+    }
+
+    private TempRepository Test(string body) => repo.Write("src/Lib/Empty.cs", "").Write("tests/Lib.Tests/SampleTests.cs", $$"""
+        public class SampleTests
+        {
+        {{body}}
+        }
+        """);
+
+    [Fact]
+    public void Reports_no_finding_for_a_test_with_an_assertion()
+    {
+        Test("[Fact] public void A() => Assert.True(true);");
+
+        var (exitCode, output, _) = repo.Run("check");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Test methods: 1, findings: 0", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reports_a_test_without_assertion_with_its_location()
+    {
+        Test("[Fact] public void A() { System.Console.WriteLine(); }");
+
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:3  SampleTests.A"], Findings("NoAssertion"));
+    }
+
+    [Fact]
+    public void Accepts_an_assertion_reached_through_helpers_in_the_same_file()
+    {
+        Test("""
+            [Fact] public void A() => Outer();
+            private static void Outer() => Inner();
+            private static void Inner() => Assert.True(true);
+            """);
+
+        Assert.Empty(Findings("NoAssertion"));
+    }
+
+    [Theory]
+    [InlineData("FluentAssert.Equal(1, 1)")]
+    [InlineData("mock.Verify(m => m.Run())")]
+    [InlineData("result.ShouldBe(1)")]
+    [InlineData("service.Received(1)")]
+    [InlineData("AssertValid(1)")]
+    [InlineData("test.RunAsync()")]
+    public void Recognizes_assertion_libraries(string assertion)
+    {
+        Test($"[Fact] public void A() {{ {assertion}; }}");
+
+        Assert.Empty(Findings("NoAssertion"));
+    }
+
+    [Fact]
+    public void Treats_derived_test_attributes_as_tests()
+    {
+        Test("[StaFact] public void A() { } [Xunit.TheoryAttribute] public void B() { } [System.Obsolete] public void NotATest() { }");
+
+        Assert.Equal(2, Findings("NoAssertion").Count);
+    }
+
+    [Fact]
+    public void Reports_conditional_logic_in_a_test_but_not_in_lambdas_or_local_functions()
+    {
+        Test("""
+            [Fact]
+            public void A()
+            {
+                if (true) { }
+                System.Action f = () => { if (true) { } };
+                void Local() { foreach (var i in new int[0]) { } }
+                Assert.True(true);
+            }
+            """);
+
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:6  SampleTests.A: IfStatement"], Findings("ConditionalLogic"));
+    }
+
+    [Fact]
+    public void Reports_skipped_tests_and_sleeps()
+    {
+        Test("""
+            [Fact(Skip = "later")] public void A() => Assert.True(true);
+            [Fact] public async System.Threading.Tasks.Task B() { await System.Threading.Tasks.Task.Delay(1); System.Threading.Thread.Sleep(1); Assert.True(true); }
+            """);
+
+        Assert.Equal(["tests/Lib.Tests/SampleTests.cs:3  SampleTests.A"], Findings("Skipped"));
+        Assert.Equal(2, Findings("Sleep").Count);
+    }
+
+    [Fact]
+    public void Reports_public_types_that_no_test_references()
+    {
+        repo.Write("src/Lib/Types.cs", """
+            public class Used { }
+            public class Unused { public void Run() { } }
+            internal class Hidden { }
+            public static class Extensions { public static int Twice(this int x) => x * 2; }
+            public interface IService { void Run(); }
+            public abstract class Base { }
+            public sealed class Derived : Base { }
+            public abstract class Lonely { }
+            public sealed class MarkerAttribute : System.Attribute { }
+            """).Write("tests/Lib.Tests/T.cs", """
+            public class T
+            {
+                [Fact, Marker] public void A() { new Used(); 1.Twice(); service.Run(); new Derived(); Assert.True(true); }
+            }
+            """);
+
+        // Unused.Run shares its name with IService.Run, but only static classes and interfaces count their members
+        Assert.Equal(["src/Lib/Types.cs:2  Unused", "src/Lib/Types.cs:8  Lonely"], Findings("PublicTypeUntested"));
+    }
+
+    [Fact]
+    public void Reports_analyzers_without_positive_or_negative_tests_and_untested_code_fixes()
+    {
+        repo.Write("src/Lib/Analyzers.cs", """
+            public class GoodAnalyzer : DiagnosticAnalyzer { void M() { Use(ABC001); } }
+            public class BadAnalyzer : DiagnosticAnalyzer { void M() { Use(ABC002, ABC003); } }
+            public class GoodFix : CodeFixProvider { }
+            public class BadFix : CodeFixProvider { }
+            """).Write("tests/Lib.Tests/GoodTests.cs", """
+            using Verify = CodeFixVerifier<GoodAnalyzer, OtherFix>;
+            public class GoodTests
+            {
+                [Fact] public void Reports() => Verify.VerifyAsync(ABC001);
+                [Fact] public void Ignores() => Verify.VerifyAsync();
+                // not a verifier of BadAnalyzer
+                [Fact] public void Fixes() => Assert.NotNull(new System.Collections.Generic.List<BadAnalyzer>().Add(new GoodFix()));
+            }
+            """).Write("tests/Lib.Tests/BadTests.cs", """
+            using Verify = AnalyzerVerifier<BadAnalyzer>;
+            public class BadTests
+            {
+                [Fact] public void Reports() => Verify.VerifyAsync(ABC002);
+            }
+            """);
+
+        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer: ABC003"], Findings("DiagnosticNoPositive"));
+        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer"], Findings("AnalyzerNoNegative"));
+        Assert.Equal(["src/Lib/Analyzers.cs:4  BadFix"], Findings("CodeFixUntested"));
+        Assert.Empty(Findings("PublicTypeUntested"));
+    }
+
+    [Fact]
+    public void Narrows_diagnostic_ids_with_the_pattern_from_options_over_the_configuration()
+    {
+        repo.Write("obrussa.json", """{ "diagnosticIdPattern": "^NONE$" }""")
+            .Write("src/Lib/A.cs", "public class XAnalyzer : DiagnosticAnalyzer { void M() { Use(XY001); } }")
+            .Write("tests/Lib.Tests/T.cs", "public class T { [Fact] public void A() => AnalyzerVerifier<XAnalyzer>.VerifyAsync(); }");
+
+        Assert.Equal(0, repo.Run("check").ExitCode);
+        Assert.Contains("XAnalyzer: XY001", repo.Run("check", "--diagnostic-id-pattern", "^XY\\d+$").Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Uses_the_directories_from_options_and_ignores_build_output()
+    {
+        repo.Write("code/A.cs", "public class Used { }")
+            .Write("spec/T.cs", "public class T { [Fact] public void A() { new Used(); Assert.True(true); } }")
+            .Write("spec/obj/Generated.cs", "public class G { [Fact] public void Untested() { } }");
+
+        var (exitCode, output, _) = repo.Run("check", "--src", "code", "--tests", "spec");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Test methods: 1, findings: 0", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Fails_with_exit_code_2_for_a_missing_directory_or_an_invalid_pattern()
+    {
+        Assert.Equal(2, repo.Run("check").ExitCode);
+
+        Test("[Fact] public void A() => Assert.True(true);");
+        var (exitCode, _, error) = repo.Run("check", "--diagnostic-id-pattern", "(");
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("Invalid diagnostic ID pattern", error, StringComparison.Ordinal);
+    }
+}

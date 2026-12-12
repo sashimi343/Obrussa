@@ -1,0 +1,134 @@
+# Obrussa
+
+[English](README.md)
+
+.NET + xUnit のテストの品質を測り、基準に届かなければ CI を失敗させるためのツール群。
+次の 3 つを提供する。
+
+- テストの静的チェックと、プロジェクトごとに分岐カバレッジとミューテーションスコア（Stryker.NET）を閾値と比べる dotnet tool
+- それらを CI で実行する GitHub Actions
+- テスト品質の改善を AI エージェントに案内するスキル
+
+*Obrussa* はラテン語で「金を火で精錬して純度を確かめること」、転じて「品質の試験」を意味する。
+
+## 検査する内容
+
+| コマンド | 検査する内容 | 入力 |
+|---|---|---|
+| `obrussa check` | アサーションのないテスト、`Skip` されたテスト、`Thread.Sleep` / `Task.Delay` を使うテスト、テストメソッド内の `if` や `for` などの制御文、どのテストからも参照されない public 型、テストのないアナライザの診断 ID とコード修正を検出する | ソースファイル（ビルド不要） |
+| `obrussa coverage` | `src` 配下の各プロジェクトの分岐カバレッジを閾値と比べる。計測結果に含まれないプロジェクトは不合格にする | ReportGenerator の `Summary.json` |
+| `obrussa mutation` | プロジェクトごとのミューテーションスコアを閾値と比べる。次のミュータントはスコアの計算から除く（除く前のスコアも表示する）<br>・`ConfigureAwait(false)` を `true` にしたもの（テストでは同期コンテキストがなく、動作が変わらない）<br>・static 初期化子の中のもの（Stryker が変異を有効にできない） | Stryker.NET の JSON レポート |
+| `obrussa matrix` | プロジェクトとその設定を JSON で出力する（CI の matrix を作るときなどに使う） | `obrussa.json` |
+
+終了コードは、0 が合格、1 が不合格、2 が使い方か入力の誤り。
+
+静的チェックは型やメソッドの名前をもとに判定する簡易的な検査で、誤検知がありうる。指摘はソースを見て確かめてから対応する。
+
+## インストール
+
+.NET 10 SDK 以上が必要。ツールは .NET 11 など新しいランタイムしかない環境でも動く。
+
+```bash
+dotnet tool install Sashimi343.Obrussa   # ローカルツールとして入れる（dotnet obrussa ... で実行）
+dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回だけ実行する
+```
+
+カバレッジとミューテーションテストには、`dotnet-coverage`、`dotnet-reportgenerator-globaltool`、`dotnet-stryker` も必要。
+
+## 設定
+
+リポジトリのルートに `obrussa.json` を置く。どのプロパティも省略できる。未知のプロパティ（綴りの誤りなど）はエラーになる。
+
+```jsonc
+{
+  "src": "src",
+  "tests": "tests",
+  "diagnosticIdPattern": "^ABC\\d+$",
+  "defaults": { "branchCoverage": 80, "mutationScore": 70 },
+  "ignore": ["MyLib.Package"],
+  "projects": {
+    "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
+    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
+  }
+}
+```
+
+| プロパティ | 既定値 | 意味 |
+|---|---|---|
+| `src` / `tests` | `src` / `tests` | 製品コードとテストのディレクトリ（ルートからの相対パス） |
+| `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | `src` にある Roslyn アナライザの診断 ID の形式（正規表現） |
+| `defaults` | 80 / 70 | 全プロジェクトに適用する閾値（%） |
+| `ignore` | なし | 計測しない `src` 配下のプロジェクト（csproj 名）。コードのないパッケージ用プロジェクトなど |
+| `projects` | なし | 既定と異なる設定（csproj 名ごと） |
+| `projects.*.testDir` | `<name>.Tests` | Stryker を実行するテストプロジェクトのディレクトリ（`tests` からの相対パス） |
+| `projects.*.testProjects` | なし | Stryker に渡すテストプロジェクト（`testDir` からの相対パス） |
+
+計測の対象は `src` 配下のすべての csproj から `ignore` に書いたものを除いたもの。そのため、プロジェクトを追加したときに設定を忘れても、検査から漏れない。
+
+ミューテーションのレポートがどのプロジェクトのものかは、レポートにある `projectRoot`（テスト対象のプロジェクトのディレクトリ）の名前で判断する。ディレクトリ名と csproj 名が違う場合は、そのプロジェクトの設定ではなく既定の閾値が使われる。
+
+## GitHub Actions
+
+composite action は action と同じコミットにあるツールのソースをビルドして実行する。そのため、action とツールのバージョンは必ず一致する。
+
+action を使うには、次の準備が必要。
+
+- .NET 10 SDK 以上
+- 上記の `dotnet-coverage` などを、リポジトリのツールマニフェストに入れておく（action はマニフェストにあるバージョンを使う）。action より前のステップで `dotnet tool restore` を実行する
+
+action の参照はタグではなくコミットの SHA で固定することを推奨する。
+
+```yaml
+- run: dotnet tool restore
+- run: dotnet build MySolution.slnx -c Debug
+
+- uses: sashimi343/Obrussa/actions/coverage@<sha>
+  with:
+    test-command: dotnet test -c Debug --no-build
+    assembly-filters: +MyLib*;-*.Tests
+
+- uses: sashimi343/Obrussa/actions/static-check@<sha>
+  if: ${{ !cancelled() }}
+```
+
+```yaml
+mutation:
+  strategy:
+    matrix:
+      project: [MyLib, MyLib.Web]
+  steps:
+    # checkout, setup-dotnet, dotnet tool restore
+    - uses: sashimi343/Obrussa/actions/mutation@<sha>
+      id: mutation
+      with:
+        project: ${{ matrix.project }}
+    - if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: mutation-${{ matrix.project }}
+        path: ${{ steps.mutation.outputs.report-dir }}
+```
+
+| Action | 入力 | 書き出すファイル |
+|---|---|---|
+| `actions/coverage` | `test-command`、`assembly-filters`（どちらも必須）、`class-filters`、`root`、`config`、`output-dir` | `output-dir`（既定 `TestResults`）に `test.log`、`coverage.cobertura.xml`、`coverage/`、`coverage-check.txt` |
+| `actions/static-check` | `root`、`config`、`output-dir` | `output-dir` に `static-check.txt` |
+| `actions/mutation` | `project`（必須）、`stryker-config`（既定 `stryker-config.json`）、`root`、`config` | action の出力 `report-dir` が示すディレクトリに、Stryker のレポートと `summary.txt` |
+
+どの action も結果を Job Summary にも書き出す。
+
+`project` の matrix は `obrussa matrix` を使えば `obrussa.json` から作れる。
+
+## AI エージェント用のスキル
+
+[`skills/dotnet-test-quality`](skills/dotnet-test-quality) は、AI エージェントに次の作業を案内するスキル。
+
+- Obrussa を使ったテスト品質の計測
+- 生き残ったミュータントの分類（本物の穴か、等価か、など）
+- 足りないテストの追加
+
+エージェントのスキル用ディレクトリ（Claude Code なら `~/.claude/skills/`）にコピーするか、リンクして使う。
+
+## ライセンス
+
+[MIT](LICENSE)

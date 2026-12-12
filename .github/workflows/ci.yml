@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
+  # Tests the tool, and the coverage and static-check actions on this repository itself
+  test-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet tool restore
+
+      - run: dotnet build Obrussa.slnx -c Debug
+
+      - uses: ./actions/coverage
+        with:
+          test-command: dotnet test -c Debug --no-build
+          assembly-filters: +Obrussa;-*.Tests
+
+      - uses: ./actions/static-check
+        if: ${{ !cancelled() }}
+
+      - run: dotnet pack src/Obrussa -c Release -o artifacts
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-quality
+          if-no-files-found: ignore
+          path: |
+            TestResults/
+            artifacts/*.nupkg
+
+  # Mutation testing of the tool with the mutation action
+  mutation:
+    needs: test-quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet tool restore
+
+      - uses: ./actions/mutation
+        id: mutation
+        with:
+          project: Obrussa
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation
+          path: ${{ steps.mutation.outputs.report-dir }}

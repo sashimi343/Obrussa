@@ -1,0 +1,134 @@
+# Obrussa
+
+[日本語](README.ja.md)
+
+Tools that measure the quality of .NET + xUnit tests and fail CI when it falls short of your thresholds.
+Obrussa provides three things:
+
+- A dotnet tool that runs static checks of the tests and compares the branch coverage and the mutation score (Stryker.NET) of each project with its threshold
+- GitHub Actions that run these checks in CI
+- A skill that guides an AI agent through improving the test quality
+
+*Obrussa* is Latin for the assay of gold by fire, and by extension a test of quality.
+
+## What it checks
+
+| Command | What it checks | Input |
+|---|---|---|
+| `obrussa check` | Detects tests without assertions, skipped tests (`Skip`), tests that use `Thread.Sleep` / `Task.Delay`, control statements such as `if` and `for` in test methods, public types that no test references, and analyzer diagnostic IDs and code fixes without tests | Source files (no build needed) |
+| `obrussa coverage` | Compares the branch coverage of each project under `src` with its threshold. A project missing from the coverage results fails | ReportGenerator `Summary.json` |
+| `obrussa mutation` | Compares the mutation score of each project with its threshold. These mutants are left out of the score (the score before leaving them out is shown too):<br>・`ConfigureAwait(false)` changed to `true` (tests have no synchronization context, so the behavior does not change)<br>・Mutants in static initializers (Stryker cannot activate them) | Stryker.NET JSON reports |
+| `obrussa matrix` | Prints the projects and their settings as JSON (e.g. to build a CI matrix) | `obrussa.json` |
+
+Exit codes: 0 passed, 1 failed, 2 invalid usage or input.
+
+The static checks are simple checks based on the names of types and methods, so false positives can occur. Review each finding in the source before acting on it.
+
+## Install
+
+Requires the .NET 10 SDK or later. The tool also runs where only a newer runtime, such as .NET 11, is installed.
+
+```bash
+dotnet tool install Sashimi343.Obrussa   # as a local tool (run with dotnet obrussa ...)
+dotnet tool exec Sashimi343.Obrussa -- check   # run once without installing
+```
+
+Coverage and mutation testing also need `dotnet-coverage`, `dotnet-reportgenerator-globaltool` and `dotnet-stryker`.
+
+## Configuration
+
+Put `obrussa.json` at the repository root. Every property is optional. Unknown properties (misspellings, for example) are errors.
+
+```jsonc
+{
+  "src": "src",
+  "tests": "tests",
+  "diagnosticIdPattern": "^ABC\\d+$",
+  "defaults": { "branchCoverage": 80, "mutationScore": 70 },
+  "ignore": ["MyLib.Package"],
+  "projects": {
+    "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
+    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
+  }
+}
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `src` / `tests` | `src` / `tests` | Directories of the product code and the tests (relative to the root) |
+| `diagnosticIdPattern` | `^[A-Z]+\d{3,}$` | Form of the diagnostic IDs of Roslyn analyzers in `src` (a regular expression) |
+| `defaults` | 80 / 70 | Thresholds (%) applied to every project |
+| `ignore` | none | Projects under `src` (csproj names) that are not measured, e.g. a packaging project without code |
+| `projects` | none | Settings that differ from the defaults, by csproj name |
+| `projects.*.testDir` | `<name>.Tests` | Directory of the test project to run Stryker in (relative to `tests`) |
+| `projects.*.testProjects` | none | Test projects to pass to Stryker (relative to `testDir`) |
+
+The measured projects are every csproj under `src` except those listed in `ignore`. So a project you add is checked even if you forget to configure it.
+
+A mutation report is matched to its project by the name of `projectRoot` in the report (the directory of the project under test). If the directory name differs from the csproj name, the default thresholds apply instead of that project's settings.
+
+## GitHub Actions
+
+The composite actions build and run the tool from its source in the same commit as the action. So the action and the tool versions always match.
+
+Before using the actions, prepare the following:
+
+- The .NET 10 SDK or later
+- `dotnet-coverage` and the other tools above in your repository's tool manifest (the actions use the versions in the manifest). Run `dotnet tool restore` in a step before the actions
+
+We recommend pinning the actions to a commit SHA instead of a tag.
+
+```yaml
+- run: dotnet tool restore
+- run: dotnet build MySolution.slnx -c Debug
+
+- uses: sashimi343/Obrussa/actions/coverage@<sha>
+  with:
+    test-command: dotnet test -c Debug --no-build
+    assembly-filters: +MyLib*;-*.Tests
+
+- uses: sashimi343/Obrussa/actions/static-check@<sha>
+  if: ${{ !cancelled() }}
+```
+
+```yaml
+mutation:
+  strategy:
+    matrix:
+      project: [MyLib, MyLib.Web]
+  steps:
+    # checkout, setup-dotnet, dotnet tool restore
+    - uses: sashimi343/Obrussa/actions/mutation@<sha>
+      id: mutation
+      with:
+        project: ${{ matrix.project }}
+    - if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: mutation-${{ matrix.project }}
+        path: ${{ steps.mutation.outputs.report-dir }}
+```
+
+| Action | Inputs | Files written |
+|---|---|---|
+| `actions/coverage` | `test-command`, `assembly-filters` (both required), `class-filters`, `root`, `config`, `output-dir` | `test.log`, `coverage.cobertura.xml`, `coverage/` and `coverage-check.txt` in `output-dir` (default `TestResults`) |
+| `actions/static-check` | `root`, `config`, `output-dir` | `static-check.txt` in `output-dir` |
+| `actions/mutation` | `project` (required), `stryker-config` (default `stryker-config.json`), `root`, `config` | Stryker reports and `summary.txt` in the directory given by the action's `report-dir` output |
+
+Every action also writes its result to the job summary.
+
+You can build the `project` matrix from `obrussa.json` with `obrussa matrix`.
+
+## AI agent skill
+
+[`skills/dotnet-test-quality`](skills/dotnet-test-quality) is a skill that guides an AI agent through:
+
+- Measuring the test quality with Obrussa
+- Triaging the surviving mutants (a real hole, an equivalent mutant, and so on)
+- Adding the missing tests
+
+Copy or link it into your agent's skill directory (`~/.claude/skills/` for Claude Code).
+
+## License
+
+[MIT](LICENSE)
