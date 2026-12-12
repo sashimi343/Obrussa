@@ -51,6 +51,18 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticNoPositive`, `AnalyzerNoNegative`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
 
+### JSON output
+
+`obrussa check --format json` prints the result as one line of JSON instead of text, e.g. to filter the findings or to pass them to an AI agent. The exit codes are the same as for the text output, and errors (exit code 2) are written to the standard error as text.
+
+```json
+{"testMethods":3,"suppressed":1,"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+```
+
+- `testMethods`: the number of test methods
+- `suppressed`: the number of suppressed findings
+- `findings`: the findings, in the same order as the text output. `kind` is the check name, `file` is the path relative to the root, `line` is the line number and `message` is the same text as in the text output
+
 ## Install
 
 Requires the .NET 10 SDK or later. The tool also runs where only a newer runtime, such as .NET 11, is installed.

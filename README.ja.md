@@ -51,6 +51,18 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticNoPositive`、`AnalyzerNoNegative`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
 
+### JSON 出力
+
+`obrussa check --format json` を使うと、結果をテキストではなく 1 行の JSON で出力する。指摘を絞り込んだり、AI エージェントに渡したりするときに使う。終了コードはテキスト出力と同じで、エラー（終了コード 2）はテキストで標準エラー出力に書く。
+
+```json
+{"testMethods":3,"suppressed":1,"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+```
+
+- `testMethods`: テストメソッドの数
+- `suppressed`: 抑制した指摘の件数
+- `findings`: 指摘の一覧。並び順はテキスト出力と同じ。`kind` はチェック名、`file` はルートからの相対パス、`line` は行番号、`message` はテキスト出力と同じ文字列
+
 ## インストール
 
 .NET 10 SDK 以上が必要。ツールは .NET 11 など新しいランタイムしかない環境でも動く。

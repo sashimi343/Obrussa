@@ -320,6 +320,34 @@ public sealed class StaticCheckTests : IDisposable
     }
 
     [Fact]
+    public void Writes_the_findings_grouped_by_kind_as_json()
+    {
+        Test("""
+            [Fact] public void A() { System.Threading.Thread.Sleep(1); }
+            [Fact] public void B() { } // obrussa disable once NoAssertion : checks only that no exception is thrown
+            [Fact] public void C() { }
+            """);
+
+        var (exitCode, output, _) = repo.Run("check", "--format", "json");
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("""
+            {"testMethods":3,"suppressed":1,"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"},{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":5,"message":"SampleTests.C"},{"kind":"Sleep","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"System.Threading.Thread.Sleep"}]}
+            """, output.TrimEnd());
+    }
+
+    [Fact]
+    public void Writes_an_empty_list_of_findings_as_json_when_passed()
+    {
+        Test("[Fact] public void A() => Assert.True(true);");
+
+        var (exitCode, output, _) = repo.Run("check", "--format", "json");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("""{"testMethods":1,"suppressed":0,"findings":[]}""", output.TrimEnd());
+    }
+
+    [Fact]
     public void Uses_the_directories_from_options_and_ignores_build_output()
     {
         repo.Write("code/A.cs", "public class Used { }")
