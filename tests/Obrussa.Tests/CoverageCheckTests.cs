@@ -19,7 +19,7 @@ public sealed class CoverageCheckTests : IDisposable
     [Fact]
     public void Passes_projects_at_or_above_their_thresholds()
     {
-        repo.Write("obrussa.json", """{ "ignore": ["Pack"], "projects": { "B": { "branchCoverage": 60 } } }""");
+        repo.Write("obrussa.json", """{ "ignoreProjects": ["Pack"], "projects": { "B": { "branchCoverage": 60 } } }""");
         Summary(("A", 80), ("B", 60.5));
 
         var (exitCode, output, _) = repo.Run("coverage", "Summary.json");
@@ -33,7 +33,7 @@ public sealed class CoverageCheckTests : IDisposable
     [Fact]
     public void Fails_a_project_below_its_threshold()
     {
-        repo.Write("obrussa.json", """{ "ignore": ["Pack"] }""");
+        repo.Write("obrussa.json", """{ "ignoreProjects": ["Pack"] }""");
         Summary(("A", 79.9), ("B", 100));
 
         var (exitCode, output, _) = repo.Run("coverage", "Summary.json");
@@ -56,7 +56,7 @@ public sealed class CoverageCheckTests : IDisposable
     [Fact]
     public void Passes_an_assembly_without_branches_and_skips_ignored_assemblies()
     {
-        repo.Write("obrussa.json", """{ "ignore": ["Pack"] }""");
+        repo.Write("obrussa.json", """{ "ignoreProjects": ["Pack"] }""");
         Summary(("A", null), ("B", 90), ("Pack", 0));
 
         var (exitCode, output, _) = repo.Run("coverage", "Summary.json");

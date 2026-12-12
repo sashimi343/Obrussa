@@ -31,7 +31,7 @@ internal sealed record ObrussaConfig
     public Thresholds Defaults { get; init; } = new();
 
     /// <summary>Projects (csproj names) under src that are not measured, e.g. a packaging project without code.</summary>
-    public IReadOnlyList<string> Ignore { get; init; } = [];
+    public IReadOnlyList<string> IgnoreProjects { get; init; } = [];
 
     /// <summary>Settings that differ from the defaults, by csproj name.</summary>
     public IReadOnlyDictionary<string, ProjectConfig> Projects { get; init; } = new Dictionary<string, ProjectConfig>();
@@ -96,13 +96,13 @@ internal sealed record ObrussaConfig
             .Select(Path.GetFileNameWithoutExtension)
             .OfType<string>()
             .ToHashSet();
-        var unknown = Projects.Keys.Concat(Ignore).Where(n => !names.Contains(n)).Order(StringComparer.Ordinal).ToList();
+        var unknown = Projects.Keys.Concat(IgnoreProjects).Where(n => !names.Contains(n)).Order(StringComparer.Ordinal).ToList();
         if (unknown.Count > 0)
         {
             throw new CommandException($"Projects in {FileName} not found under {Src}: {string.Join(", ", unknown)}");
         }
 
-        return names.Except(Ignore).Order(StringComparer.Ordinal).Select(Settings).ToList();
+        return names.Except(IgnoreProjects).Order(StringComparer.Ordinal).Select(Settings).ToList();
     }
 }
 

@@ -102,7 +102,7 @@ public sealed class StaticCheckTests : IDisposable
             """);
 
         Assert.Equal(["tests/Lib.Tests/SampleTests.cs:3  SampleTests.A"], Findings("Skipped"));
-        Assert.Equal(2, Findings("Sleep").Count);
+        Assert.Equal(2, Findings("FixedDelay").Count);
     }
 
     [Theory]
@@ -302,8 +302,8 @@ public sealed class StaticCheckTests : IDisposable
             }
             """);
 
-        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer: ABC003"], Findings("DiagnosticNoPositive"));
-        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer"], Findings("AnalyzerNoNegative"));
+        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer: ABC003"], Findings("DiagnosticUntested"));
+        Assert.Equal(["src/Lib/Analyzers.cs:2  BadAnalyzer"], Findings("NoDiagnosticCaseUntested"));
         Assert.Equal(["src/Lib/Analyzers.cs:4  BadFix"], Findings("CodeFixUntested"));
         Assert.Empty(Findings("PublicTypeUntested"));
     }
@@ -340,13 +340,13 @@ public sealed class StaticCheckTests : IDisposable
 
             [Fact] public void A() { }
             [Fact] public void B() { }
-            [Fact] public void C() { System.Threading.Thread.Sleep(1); Assert.True(true); } // obrussa disable once Sleep : waits for the clock
+            [Fact] public void C() { System.Threading.Thread.Sleep(1); Assert.True(true); } // obrussa disable once FixedDelay : waits for the clock
             """);
 
         var (_, output, _) = repo.Run("check");
 
         Assert.Equal(["tests/Lib.Tests/SampleTests.cs:6  SampleTests.B"], Findings("NoAssertion"));
-        Assert.Empty(Findings("Sleep"));
+        Assert.Empty(Findings("FixedDelay"));
         Assert.Contains("findings: 1, suppressed: 2", output, StringComparison.Ordinal);
     }
 
@@ -382,14 +382,14 @@ public sealed class StaticCheckTests : IDisposable
         Test("""
             [Fact] public void A() { }
             [Fact(Skip = "x")] public void B() { System.Threading.Thread.Sleep(1); }
-            """).Write("obrussa.json", """{ "disabledChecks": ["NoAssertion", "Sleep"] }""");
+            """).Write("obrussa.json", """{ "disabledChecks": ["NoAssertion", "FixedDelay"] }""");
 
         var (_, output, _) = repo.Run("check");
 
         Assert.Empty(Findings("NoAssertion"));
-        Assert.Empty(Findings("Sleep"));
+        Assert.Empty(Findings("FixedDelay"));
         Assert.Equal(["tests/Lib.Tests/SampleTests.cs:4  SampleTests.B"], Findings("Skipped"));
-        Assert.Contains("findings: 1, suppressed: 0, disabled: NoAssertion, Sleep", output, StringComparison.Ordinal);
+        Assert.Contains("findings: 1, suppressed: 0, disabled: NoAssertion, FixedDelay", output, StringComparison.Ordinal);
     }
 
     [Fact]

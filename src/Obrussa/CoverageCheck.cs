@@ -32,7 +32,7 @@ internal static class CoverageCheck
         var measured = ReadBranchCoverage(summaryPath);
         var missing = config.ResolveProjects(root).Where(p => !measured.ContainsKey(p.Name))
             .Select(p => new CoverageResult(p.Name, null, p.BranchCoverage));
-        var checkedResults = measured.Where(m => !config.Ignore.Contains(m.Key))
+        var checkedResults = measured.Where(m => !config.IgnoreProjects.Contains(m.Key))
             .Select(m => new CoverageResult(m.Key, m.Value, config.Settings(m.Key).BranchCoverage));
         return missing.Concat(checkedResults).ToList();
     }

@@ -25,7 +25,7 @@ Optional, at the repository root. Every property is optional; misspelled propert
   "tests": "tests",                            // tests (default)
   "diagnosticIdPattern": "^ABC\\d+$",          // diagnostic IDs of analyzers (default ^[A-Z]+\d{3,}$)
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
-  "ignore": ["MyLib.Package"],                 // csproj under src that are not measured (e.g. no code)
+  "ignoreProjects": ["MyLib.Package"],         // csproj under src that are not measured (e.g. no code)
   "projects": {                                // only what differs from the defaults, by csproj name
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
     "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
@@ -33,7 +33,7 @@ Optional, at the repository root. Every property is optional; misspelled propert
 }
 ```
 
-- The measured projects are every csproj under `src` except `ignore`.
+- The measured projects are every csproj under `src` except `ignoreProjects`.
 - `testDir` is relative to `tests` (default `<name>.Tests`); `testProjects` are relative to the test directory.
 - `obrussa matrix` prints the resolved projects as JSON (useful for a CI matrix).
 
