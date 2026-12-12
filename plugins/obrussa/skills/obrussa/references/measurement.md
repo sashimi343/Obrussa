@@ -101,6 +101,8 @@ obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-patt
 - Exit code 0 (no finding) / 1 (findings) / 2 (invalid input, e.g. a missing directory). No build needed.
 - The checks are syntax (name) based heuristics. Lambdas, local functions and abstract bases tested through derived types are handled,
   but always read the source before acting on a finding.
+- Findings can be suppressed with `// obrussa disable [once] <checks|all> : <reason>` / `// obrussa restore <checks|all>` (see the README).
+  Add one only with the user's agreement; existing ones show up as `suppressed: N` in the last line of the output.
 
 ## Mutation testing (Stryker.NET)
 
