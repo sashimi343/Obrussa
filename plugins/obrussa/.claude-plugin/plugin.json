@@ -1,6 +1,6 @@
 {
   "name": "obrussa",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Evaluates and improves the quality of .NET + xUnit tests with branch coverage, mutation testing and static checks using the Obrussa tool.",
   "author": { "name": "Kohei Kakimoto" },
   "homepage": "https://github.com/sashimi343/Obrussa",
