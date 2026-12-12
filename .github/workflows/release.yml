@@ -1,0 +1,112 @@
+name: Release
+
+# Releases the version in Directory.Build.props when its v* tag does not exist yet.
+# The tag is created at the end by publishing the draft release made by prepare-release.yml,
+# so a failed run can be re-run without leaving a tag behind.
+on:
+  push:
+    branches: [main]
+
+# Grant permissions per job only
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Draft releases are visible only with write access
+      pull-requests: read # Find the merge commit of the release pull request
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Release only on the push that merged the release pull request (or a re-run of its workflow run).
+      # A later push with the same version must not publish or tag a different commit after a partial failure
+      - id: version
+        run: |
+          version=$(dotnet run scripts/Release.cs -- version | tail -n 1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          merge=$(gh pr list --head "release/v$version" --base main --state merged --json mergeCommit --jq '.[0].mergeCommit.oid // ""')
+          if [[ "$merge" != "$GITHUB_SHA" ]]; then
+            echo "::warning::v$version is not released, but this commit is not the merge of the pull request from release/v$version. Run the Prepare release workflow, or re-run the Release workflow of that merge commit."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - if: steps.version.outputs.release == 'true'
+        run: dotnet run scripts/Release.cs -- check
+
+      - if: steps.version.outputs.release == 'true'
+        name: Check the draft release
+        run: |
+          if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft)" != "true" ]]; then
+            echo "::error::Draft release v$VERSION not found. Run the Prepare release workflow."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+
+  publish:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    # The NuGet Trusted Publishing policy is bound to this environment, which only allows the main branch
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write # Enable NuGet Trusted Publishing
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet build Obrussa.slnx -c Release
+
+      - run: dotnet test -c Release --no-build
+
+      - run: dotnet pack src/Obrussa -c Release --no-build -o artifacts
+
+      - uses: NuGet/login@v1
+        id: nuget
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - run: dotnet nuget push "artifacts/*.nupkg" --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  finalize:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # Publishing the release creates its tag. The tag ruleset allows only this App (and admins) to create v* tags
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - run: gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --target "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.check.outputs.version }}

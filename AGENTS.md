@@ -26,7 +26,11 @@ The repository tests itself with its own tool and actions (see `.github/workflow
 ├── tests/Obrussa.Tests/      # xUnit tests of the tool
 ├── actions/                  # Composite GitHub Actions (coverage, mutation, static-check)
 ├── skills/dotnet-test-quality/  # AI agent skill (SKILL.md, references/, scripts/)
-├── .github/workflows/ci.yml  # CI: actionlint, test quality, mutation testing
+├── scripts/Release.cs        # Release helper used by the release workflows
+├── .github/workflows/
+│   ├── ci.yml                # CI: actionlint, test quality, mutation testing (check-success is the required check)
+│   ├── prepare-release.yml   # Manual: release branch, draft release and pull request for a version
+│   └── release.yml           # On main: publishes to NuGet and publishes the draft release (creates the v* tag)
 ├── Obrussa.slnx              # Solution
 ├── Directory.Build.props     # Shared MSBuild properties
 ├── Directory.Packages.props  # Central package versions
@@ -72,3 +76,7 @@ dotnet run --project src/Obrussa -- mutation tests/Obrussa.Tests/StrykerOutput/<
 # Package the tool
 dotnet pack src/Obrussa -c Release -o artifacts
 ```
+
+## Release
+
+Run the Prepare release workflow (`prepare-release.yml`) on main with the version (e.g. `0.2.0` or `0.2.0-preview.1`). It pushes `release/v<version>` with the version in `Directory.Build.props`, creates a draft release and opens a pull request. Merging the pull request makes `release.yml` publish the package to NuGet and publish the draft release, which creates the `v<version>` tag.
