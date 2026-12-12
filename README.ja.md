@@ -158,6 +158,7 @@ mutation:
       with:
         name: mutation-${{ matrix.project }}
         path: ${{ steps.mutation.outputs.report-dir }}
+        if-no-files-found: ignore
 ```
 
 | Action | 入力 | 書き出すファイル |
