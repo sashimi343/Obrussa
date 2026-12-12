@@ -460,6 +460,24 @@ public sealed class StaticCheckTests : IDisposable
     }
 
     [Fact]
+    public void Does_not_report_the_checks_disabled_for_all_projects_sharing_the_test_directory()
+    {
+        repo.Project("src/B/B.csproj").Project("src/C/C.csproj")
+            .Write("src/B/X.cs", "internal class X { }")
+            .Write("tests/Shared.Tests/T.cs", "public class TS { [Fact] public void A() { } }")
+            .Write("obrussa.json", """
+                {
+                  "projects": {
+                    "B": { "testDir": "Shared.Tests", "disabledChecks": ["NoAssertion"] },
+                    "C": { "testDir": "Shared.Tests", "disabledChecks": ["NoAssertion"] }
+                  }
+                }
+                """);
+
+        Assert.Empty(Findings("NoAssertion"));
+    }
+
+    [Fact]
     public void Rejects_disabled_checks_for_a_project_not_found_under_src()
     {
         repo.Project("src/A/A.csproj").Write("tests/T.cs", "")
