@@ -73,14 +73,14 @@ A mutation report is matched to its project by the name of `projectRoot` in the 
 
 ## GitHub Actions
 
-The composite actions build and run the tool from its source in the same commit as the action. So the action and the tool versions always match.
+The composite actions install the tool from NuGet (`Sashimi343.Obrussa`) with the version in `Directory.Build.props` of the action's commit, and do not build it. So the action and the tool versions match when the action is pinned to a released commit.
 
 Before using the actions, prepare the following:
 
 - The .NET 10 SDK or later
 - `dotnet-coverage` and the other tools above in your repository's tool manifest (the actions use the versions in the manifest). Run `dotnet tool restore` in a step before the actions
 
-We recommend pinning the actions to a commit SHA instead of a tag.
+We recommend pinning the actions to the commit SHA of a release tag (`v*`) instead of the tag itself. A commit between releases installs the previous release of the tool, which may not match the action.
 
 ```yaml
 - run: dotnet tool restore
@@ -115,9 +115,11 @@ mutation:
 
 | Action | Inputs | Files written |
 |---|---|---|
-| `actions/coverage` | `test-command`, `assembly-filters` (both required), `class-filters`, `root`, `config`, `output-dir` | `test.log`, `coverage.cobertura.xml`, `coverage/` and `coverage-check.txt` in `output-dir` (default `TestResults`) |
-| `actions/static-check` | `root`, `config`, `output-dir` | `static-check.txt` in `output-dir` |
-| `actions/mutation` | `project` (required), `stryker-config` (default `stryker-config.json`), `root`, `config` | Stryker reports and `summary.txt` in the directory given by the action's `report-dir` output |
+| `actions/coverage` | `test-command`, `assembly-filters` (both required), `class-filters`, `root`, `config`, `output-dir`, `version`, `package-source` | `test.log`, `coverage.cobertura.xml`, `coverage/` and `coverage-check.txt` in `output-dir` (default `TestResults`) |
+| `actions/static-check` | `root`, `config`, `output-dir`, `version`, `package-source` | `static-check.txt` in `output-dir` |
+| `actions/mutation` | `project` (required), `stryker-config` (default `stryker-config.json`), `root`, `config`, `version`, `package-source` | Stryker reports and `summary.txt` in the directory given by the action's `report-dir` output |
+
+`version` overrides the version of the tool to install, and `package-source` adds a NuGet source (e.g. a directory of nupkg files) to install it from. Use them to try a tool you packed yourself.
 
 Every action also writes its result to the job summary.
 

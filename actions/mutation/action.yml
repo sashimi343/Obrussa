@@ -14,6 +14,12 @@ inputs:
   config:
     description: Configuration file. Default is <root>/obrussa.json if it exists.
     default: ''
+  version:
+    description: Version of the Sashimi343.Obrussa tool to install. Default is the version of this action's commit.
+    default: ''
+  package-source:
+    description: Additional NuGet source (e.g. a directory of nupkg files) to install the tool from.
+    default: ''
 
 outputs:
   report-dir:
@@ -23,6 +29,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Install Obrussa
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        PACKAGE_SOURCE: ${{ inputs.package-source }}
+      run: bash "$GITHUB_ACTION_PATH/../install-obrussa.sh" "$VERSION" "$PACKAGE_SOURCE"
+
     # dotnet-stryker comes from the caller's tool manifest (dotnet tool restore)
     - name: Run Stryker
       id: stryker
@@ -33,9 +46,8 @@ runs:
         ROOT: ${{ inputs.root }}
         CONFIG: ${{ inputs.config }}
       run: |
-        $obrussa = Join-Path $env:GITHUB_ACTION_PATH ../../src/Obrussa/Obrussa.csproj
         $common = @('--root', $env:ROOT) + ($env:CONFIG ? @('--config', $env:CONFIG) : @())
-        $json = dotnet run -c Release -v q --project $obrussa -- matrix --project $env:PROJECT @common
+        $json = obrussa matrix --project $env:PROJECT @common
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         $settings = ($json | Select-Object -Last 1 | ConvertFrom-Json)[0]
         $strykerConfig = [IO.Path]::GetFullPath($env:STRYKER_CONFIG)
@@ -63,9 +75,8 @@ runs:
         ROOT: ${{ inputs.root }}
         CONFIG: ${{ inputs.config }}
       run: |
-        $obrussa = Join-Path $env:GITHUB_ACTION_PATH ../../src/Obrussa/Obrussa.csproj
         $common = @('--root', $env:ROOT) + ($env:CONFIG ? @('--config', $env:CONFIG) : @())
-        $summary = dotnet run -c Release -v q --project $obrussa -- mutation $env:REPORT_DIR @common
+        $summary = obrussa mutation $env:REPORT_DIR @common
         $status = $LASTEXITCODE
         $summary | Tee-Object (Join-Path $env:REPORT_DIR summary.txt)
         @("### Mutation: $env:PROJECT", '```') + $summary + '```' | Add-Content $env:GITHUB_STEP_SUMMARY
