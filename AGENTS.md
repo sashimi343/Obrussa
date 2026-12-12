@@ -8,7 +8,7 @@ Obrussa is a set of tools that measure the quality of .NET + xUnit tests and fai
 - Composite GitHub Actions that run these checks in CI
 - An AI agent skill (`plugins/obrussa/skills/obrussa`) that guides improving test quality, distributed as a Claude Code plugin
 
-Exit codes of the tool: 0 passed, 1 failed, 2 invalid usage or input. See [README.md](README.md) for the details of the commands and `obrussa.json`.
+Exit codes of the tool: 0 passed, 1 failed, 2 invalid usage or input. See [docs/en](docs/en) for the details of the commands, the static checks, `obrussa.json` and the actions.
 
 The repository tests itself with its own tool and actions (see `.github/workflows/ci.yml`).
 
@@ -17,6 +17,7 @@ The repository tests itself with its own tool and actions (see `.github/workflow
 ```
 .
 ├── src/Obrussa/              # The dotnet tool (CLI)
+│   ├── README.md             # README of the NuGet package (minimal, links to the repository)
 │   ├── Program.cs, Cli.cs    # Entry point and argument handling
 │   ├── ObrussaConfig.cs      # obrussa.json loading
 │   ├── StaticCheck.cs        # obrussa check
@@ -40,14 +41,31 @@ The repository tests itself with its own tool and actions (see `.github/workflow
 ├── dotnet-tools.json         # Local tools: dotnet-coverage, reportgenerator, dotnet-stryker
 ├── global.json               # .NET SDK version and test runner (Microsoft.Testing.Platform)
 ├── stryker-config.json       # Stryker.NET settings
-├── README.md / README.ja.md  # Documentation (English / Japanese)
+├── README.md / README.ja.md  # Overview and quick start (English / Japanese)
+├── docs/{en,ja}/             # Reference: commands.md, static-checks.md, configuration.md, github-actions.md
 ```
 
 ## Language policy
 
-- Documentation such as the README: write both English (`README.md`) and Japanese (`README.ja.md`), and keep them in sync when changing either.
+- Documentation (the README and `docs/`): write both English (`README.md`, `docs/en/`) and Japanese (`README.ja.md`, `docs/ja/`) with the same file names and structure, and keep them in sync when changing either.
 - Conversation with the user (chat, etc.): use the user's native language.
 - Everything else (code comments, commit messages, PR titles and descriptions, etc.): English.
+
+## Documentation
+
+The README holds only the overview, the quick start, the minimal CI example, the AI agent skill and the versioning policy. Every public behavior is documented in `docs/{en,ja}`:
+
+| Change | Update |
+|---|---|
+| A command, an option, the output or the exit codes | `commands.md` |
+| A static check (new check, or what an existing one finds or skips) or the suppression comments | `static-checks.md` |
+| A property of `obrussa.json`, its default or the project resolution | `configuration.md` |
+| An action's steps, inputs, outputs or files | `github-actions.md` |
+| The purpose of the tool, the installation, the list of commands or the exit codes | `src/Obrussa/README.md` (the NuGet README, English only) too |
+
+nuget.org does not resolve relative links, so `src/Obrussa/README.md` uses absolute URLs to the repository.
+
+Update the docs in the same pull request as the code. The code is the source of truth: fix the docs when they differ from it.
 
 ## Review feedback on the static checks
 
