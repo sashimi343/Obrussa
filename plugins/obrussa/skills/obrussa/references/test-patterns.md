@@ -78,5 +78,6 @@ In every pattern, pin only behavior backed by documentation (XML documentation i
 ## Do not add
 
 - Tests without assertions, or whose result does not change under the mutation.
+- Tests that assert what a mock was set up to return (`TautologicalAssertion`): pass the mock to the code under test and assert its result instead.
 - Tests that pin undocumented implementation details (e.g. "the last configuration wins") as the specification.
 - Tests that create states impossible in production just to run unreachable code.
