@@ -1,5 +1,5 @@
 ---
-name: dotnet-test-quality
+name: obrussa
 description: >
   Evaluates the quality of a .NET (xUnit) unit test suite with branch coverage, mutation testing (Stryker.NET),
   static checks and flaky test detection using the Obrussa tool, then fills the gaps it finds by adding tests.

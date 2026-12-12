@@ -1,0 +1,12 @@
+{
+  "name": "obrussa",
+  "owner": { "name": "Kohei Kakimoto" },
+  "description": "Plugins for measuring and improving the quality of .NET + xUnit tests with Obrussa.",
+  "plugins": [
+    {
+      "name": "obrussa",
+      "source": "./plugins/obrussa",
+      "description": "Evaluates and improves the quality of .NET + xUnit tests with branch coverage, mutation testing and static checks using the Obrussa tool."
+    }
+  ]
+}

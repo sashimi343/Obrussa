@@ -83,7 +83,7 @@ jobs:
           Created by the Prepare release workflow. Merging it makes release.yml publish the package to NuGet and publish the GitHub Release.
 
           ## Changes
-          \`scripts/Release.cs prepare\` updated VersionPrefix / VersionSuffix in \`Directory.Build.props\`.
+          \`scripts/Release.cs prepare\` updated VersionPrefix / VersionSuffix in \`Directory.Build.props\` and the version in \`plugins/obrussa/.claude-plugin/plugin.json\`.
 
           ## Testing
           The CI (including \`scripts/Release.cs check --pr\`).

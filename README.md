@@ -127,13 +127,20 @@ You can build the `project` matrix from `obrussa.json` with `obrussa matrix`.
 
 ## AI agent skill
 
-[`skills/dotnet-test-quality`](skills/dotnet-test-quality) is a skill that guides an AI agent through:
+[`plugins/obrussa/skills/obrussa`](plugins/obrussa/skills/obrussa) is a skill that guides an AI agent through:
 
 - Measuring the test quality with Obrussa
 - Triaging the surviving mutants (a real hole, an equivalent mutant, and so on)
 - Adding the missing tests
 
-Copy or link it into your agent's skill directory (`~/.claude/skills/` for Claude Code).
+In Claude Code, install it as the `obrussa` plugin from the marketplace in this repository:
+
+```
+/plugin marketplace add sashimi343/Obrussa
+/plugin install obrussa@obrussa
+```
+
+For other agents, copy or link the skill directory into the agent's skill directory.
 
 ## License
 

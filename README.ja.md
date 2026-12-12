@@ -127,13 +127,20 @@ mutation:
 
 ## AI エージェント用のスキル
 
-[`skills/dotnet-test-quality`](skills/dotnet-test-quality) は、AI エージェントに次の作業を案内するスキル。
+[`plugins/obrussa/skills/obrussa`](plugins/obrussa/skills/obrussa) は、AI エージェントに次の作業を案内するスキル。
 
 - Obrussa を使ったテスト品質の計測
 - 生き残ったミュータントの分類（本物の穴か、等価か、など）
 - 足りないテストの追加
 
-エージェントのスキル用ディレクトリ（Claude Code なら `~/.claude/skills/`）にコピーするか、リンクして使う。
+Claude Code では、このリポジトリのマーケットプレイスから `obrussa` プラグインとしてインストールする。
+
+```
+/plugin marketplace add sashimi343/Obrussa
+/plugin install obrussa@obrussa
+```
+
+ほかのエージェントでは、スキルのディレクトリをエージェントのスキル用ディレクトリにコピーするか、リンクして使う。
 
 ## ライセンス
 

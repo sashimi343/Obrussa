@@ -6,7 +6,7 @@ Obrussa is a set of tools that measure the quality of .NET + xUnit tests and fai
 
 - A dotnet tool (`Sashimi343.Obrussa`, command `obrussa`) with the subcommands `check` (static checks of tests), `coverage` (per-project branch coverage), `mutation` (per-project Stryker.NET mutation score) and `matrix` (prints the projects and their settings as JSON)
 - Composite GitHub Actions that run these checks in CI
-- An AI agent skill (`skills/dotnet-test-quality`) that guides improving test quality
+- An AI agent skill (`plugins/obrussa/skills/obrussa`) that guides improving test quality, distributed as a Claude Code plugin
 
 Exit codes of the tool: 0 passed, 1 failed, 2 invalid usage or input. See [README.md](README.md) for the details of the commands and `obrussa.json`.
 
@@ -25,10 +25,13 @@ The repository tests itself with its own tool and actions (see `.github/workflow
 │   └── Matrix.cs             # obrussa matrix
 ├── tests/Obrussa.Tests/      # xUnit tests of the tool
 ├── actions/                  # Composite GitHub Actions (coverage, mutation, static-check)
-├── skills/dotnet-test-quality/  # AI agent skill (SKILL.md, references/, scripts/)
+├── .claude-plugin/marketplace.json  # Claude Code marketplace listing the obrussa plugin
+├── plugins/obrussa/          # Claude Code plugin
+│   ├── .claude-plugin/plugin.json  # Plugin manifest (version updated by scripts/Release.cs)
+│   └── skills/obrussa/       # AI agent skill (SKILL.md, references/, scripts/)
 ├── scripts/Release.cs        # Release helper used by the release workflows
 ├── .github/workflows/
-│   ├── ci.yml                # CI: actionlint, test quality, mutation testing (check-success is the required check)
+│   ├── ci.yml                # CI: actionlint, test quality, plugin validation, mutation testing (check-success is the required check)
 │   ├── prepare-release.yml   # Manual: release branch, draft release and pull request for a version
 │   └── release.yml           # On main: publishes to NuGet and publishes the draft release (creates the v* tag)
 ├── Obrussa.slnx              # Solution
@@ -75,8 +78,12 @@ dotnet run --project src/Obrussa -- mutation tests/Obrussa.Tests/StrykerOutput/<
 
 # Package the tool
 dotnet pack src/Obrussa -c Release -o artifacts
+
+# Validate the Claude Code marketplace and plugin (same as the plugin job of the CI)
+claude plugin validate --strict .
+claude plugin validate --strict plugins/obrussa
 ```
 
 ## Release
 
-Run the Prepare release workflow (`prepare-release.yml`) on main with the version (e.g. `0.2.0` or `0.2.0-preview.1`). It pushes `release/v<version>` with the version in `Directory.Build.props`, creates a draft release and opens a pull request. Merging the pull request makes `release.yml` publish the package to NuGet and publish the draft release, which creates the `v<version>` tag.
+Run the Prepare release workflow (`prepare-release.yml`) on main with the version (e.g. `0.2.0` or `0.2.0-preview.1`). It pushes `release/v<version>` with the version in `Directory.Build.props` and `plugins/obrussa/.claude-plugin/plugin.json`, creates a draft release and opens a pull request. Merging the pull request makes `release.yml` publish the package to NuGet and publish the draft release, which creates the `v<version>` tag.
