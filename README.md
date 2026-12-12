@@ -1,5 +1,9 @@
 # Obrussa
 
+[![NuGet](https://img.shields.io/nuget/v/Sashimi343.Obrussa.svg)](https://www.nuget.org/packages/Sashimi343.Obrussa)
+[![CI](https://github.com/sashimi343/Obrussa/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sashimi343/Obrussa/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [日本語](README.ja.md)
 
 Tools that measure the quality of .NET + xUnit tests and fail CI when it falls short of your thresholds.
