@@ -77,11 +77,13 @@ internal static partial class StaticCheck
             throw new CommandException($"Invalid diagnostic ID pattern: {e.Message}");
         }
 
-        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, config.DisabledChecks);
+        var byProject = new SortedDictionary<string, IReadOnlyList<string>>(
+            config.Projects.Where(p => p.Value.DisabledChecks.Count > 0).ToDictionary(p => p.Key, p => p.Value.DisabledChecks), StringComparer.Ordinal);
+        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, DisabledFor(config, byProject, src, tests));
         var groups = findings.GroupBy(f => f.Kind).ToList();
         if (format == "json")
         {
-            output.WriteLine(JsonSerializer.Serialize(new { testMethods = testCount, suppressed, disabled = config.DisabledChecks, findings = groups.SelectMany(g => g) }));
+            output.WriteLine(JsonSerializer.Serialize(new { testMethods = testCount, suppressed, disabled = config.DisabledChecks, disabledByProject = byProject, findings = groups.SelectMany(g => g) }));
             return findings.Count == 0 ? Cli.Passed : Cli.Failed;
         }
 
@@ -93,12 +95,59 @@ internal static partial class StaticCheck
                 output.WriteLine($"  {finding.File}:{finding.Line}  {finding.What}");
             }
         }
-        var disabled = config.DisabledChecks.Count > 0 ? $", disabled: {string.Join(", ", config.DisabledChecks)}" : "";
+        var disabledList = byProject.Select(p => $"{p.Key}: {string.Join(", ", p.Value)}").Prepend(string.Join(", ", config.DisabledChecks)).Where(d => d.Length > 0).ToList();
+        var disabled = disabledList.Count > 0 ? $", disabled: {string.Join("; ", disabledList)}" : "";
         output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}{disabled}");
         return findings.Count == 0 ? Cli.Passed : Cli.Failed;
     }
 
-    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, IReadOnlyList<string> disabledChecks)
+    /// <summary>
+    /// Whether a check is disabled for a file (a full path): globally, or by projects.*.disabledChecks of the project it belongs to.
+    /// A file in src belongs to the csproj in its nearest directory. A file in tests belongs to the projects whose test directory
+    /// contains it, and is disabled only when all of them disable the check (a shared test directory must not hide findings).
+    /// </summary>
+    private static Func<string, string, bool> DisabledFor(ObrussaConfig config, IReadOnlyDictionary<string, IReadOnlyList<string>> byProject, string srcDir, string testsDir)
+    {
+        if (byProject.Count == 0)
+        {
+            return (kind, _) => config.DisabledChecks.Contains(kind);
+        }
+
+        var projects = Directory.EnumerateFiles(srcDir, "*.csproj", SearchOption.AllDirectories)
+            .Where(p => !SourceFiles.IsBuildOutput(p))
+            .Select(p => (Name: Path.GetFileNameWithoutExtension(p), Dir: Path.GetDirectoryName(p)!))
+            .ToList();
+        var unknown = byProject.Keys.Where(n => projects.All(p => p.Name != n)).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new CommandException($"Projects with disabledChecks in {ObrussaConfig.FileName} not found under {srcDir}: {string.Join(", ", unknown)}");
+        }
+        var testDirs = projects.Select(p => (p.Name, Dir: Path.GetFullPath(config.TestDirName(p.Name), testsDir))).ToList();
+
+        static bool Contains(string dir, string file)
+        {
+            var relative = Path.GetRelativePath(dir, file);
+            return relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative);
+        }
+        bool DisabledIn(string name, string kind) => byProject.TryGetValue(name, out var checks) && checks.Contains(kind);
+
+        return (kind, file) =>
+        {
+            if (config.DisabledChecks.Contains(kind))
+            {
+                return true;
+            }
+            if (SrcKinds.Contains(kind))
+            {
+                var owner = projects.Where(p => Contains(p.Dir, file)).OrderByDescending(p => p.Dir.Length).Select(p => p.Name).FirstOrDefault();
+                return owner is not null && DisabledIn(owner, kind);
+            }
+            var owners = testDirs.Where(t => Contains(t.Dir, file)).ToList();
+            return owners.Count > 0 && owners.All(o => DisabledIn(o.Name, kind));
+        };
+    }
+
+    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, Func<string, string, bool> isDisabled)
     {
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
@@ -109,7 +158,7 @@ internal static partial class StaticCheck
 
         void Add(string kind, SyntaxNode n, string what)
         {
-            if (disabledChecks.Contains(kind))
+            if (isDisabled(kind, n.SyntaxTree.FilePath))
             {
                 return;
             }
@@ -251,6 +300,9 @@ internal static partial class StaticCheck
 
     public static readonly string[] Kinds =
         ["NoAssertion", "FixedDelay", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested"];
+
+    /// <summary>Checks reported in files under src (the others are reported in files under tests).</summary>
+    private static readonly string[] SrcKinds = ["DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested"];
 
     /// <summary>
     /// Line ranges suppressed by comments, in the style of Stryker.NET:

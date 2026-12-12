@@ -57,10 +57,18 @@ internal sealed record ObrussaConfig
             throw new CommandException($"Invalid configuration {file}: {e.Message}");
         }
 
-        var unknown = config.DisabledChecks.Except(StaticCheck.Kinds).ToList();
-        if (unknown.Count > 0)
+        // RespectNullableAnnotations does not cover dictionary values
+        if (config.Projects.FirstOrDefault(p => p.Value is null).Key is { } nullProject)
         {
-            throw new CommandException($"Unknown checks in disabledChecks of {file}: {string.Join(", ", unknown)} (known: {string.Join(", ", StaticCheck.Kinds)})");
+            throw new CommandException($"Invalid configuration {file}: projects.{nullProject} is null");
+        }
+        foreach (var (property, checks) in config.Projects.Select(p => ($"projects.{p.Key}.disabledChecks", p.Value.DisabledChecks)).Prepend(("disabledChecks", config.DisabledChecks)))
+        {
+            var unknown = checks.Except(StaticCheck.Kinds).ToList();
+            if (unknown.Count > 0)
+            {
+                throw new CommandException($"Unknown checks in {property} of {file}: {string.Join(", ", unknown)} (known: {string.Join(", ", StaticCheck.Kinds)})");
+            }
         }
 
         return config;
@@ -76,11 +84,14 @@ internal sealed record ObrussaConfig
         Projects.TryGetValue(name, out var project);
         return new ProjectSettings(
             name,
-            $"{Tests.Replace('\\', '/').TrimEnd('/')}/{project?.TestDir ?? $"{name}.Tests"}",
+            $"{Tests.Replace('\\', '/').TrimEnd('/')}/{TestDirName(name)}",
             project?.TestProjects ?? [],
             project?.BranchCoverage ?? Defaults.BranchCoverage,
             project?.MutationScore ?? Defaults.MutationScore);
     }
+
+    /// <summary>Test project directory of a project, relative to the tests directory.</summary>
+    public string TestDirName(string name) => Projects.GetValueOrDefault(name)?.TestDir ?? $"{name}.Tests";
 
     /// <summary>Every csproj under src except the ignored ones, in name order.</summary>
     public IReadOnlyList<ProjectSettings> ResolveProjects(string root)
@@ -126,6 +137,9 @@ internal sealed record ProjectConfig
     public double? BranchCoverage { get; init; }
 
     public double? MutationScore { get; init; }
+
+    /// <summary>Static checks that are not run on the files of this project and its test directory, in addition to the global ones.</summary>
+    public IReadOnlyList<string> DisabledChecks { get; init; } = [];
 }
 
 /// <param name="TestDir">Relative to the root, with forward slashes.</param>

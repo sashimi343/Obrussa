@@ -57,6 +57,9 @@ public sealed class ConfigurationTests : IDisposable
     [InlineData("""{ "disabledChecks": null }""", "Invalid configuration")]
     [InlineData("""{ "ignoreProjects": null }""", "Invalid configuration")]
     [InlineData("""{ "disabledChecks": ["FixedDelay", "NoAsertion", "all"] }""", "obrussa.json: NoAsertion, all (known: NoAssertion, FixedDelay,")]
+    [InlineData("""{ "projects": { "A": { "disabledChecks": ["Nope"] } } }""", "projects.A.disabledChecks of")]
+    [InlineData("""{ "projects": { "A": { "disabledChecks": null } } }""", "Invalid configuration")]
+    [InlineData("""{ "projects": { "A": null } }""", "projects.A is null")]
     public void Rejects_an_invalid_configuration(string json, string message)
     {
         repo.Project("src/A/A.csproj").Write("obrussa.json", json);

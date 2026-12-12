@@ -51,19 +51,20 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticUntested`, `NoDiagnosticCaseUntested`, `CodeFixUntested` and `PublicTypeUntested` are reported in files under `src`, so write their suppression comments in `src` as well. If you find a false positive, please also report it as an issue.
 
-To turn off a check that your project does not adopt, disable it as a whole with `disabledChecks` in `obrussa.json` instead of comments (see [Configuration](#configuration)). The disabled checks are shown in the last line of the output as `disabled: ...`.
+To turn off a check that your project does not adopt, disable it as a whole with `disabledChecks` in `obrussa.json` instead of comments (see [Configuration](#configuration)). To turn it off only for some projects, use `projects.*.disabledChecks` instead, e.g. `PublicTypeUntested` for a data access project whose types are tested through the use case tests. The disabled checks are shown in the last line of the output as `disabled: ...`, e.g. `disabled: FixedDelay; MyLib.Data: PublicTypeUntested`.
 
 ### JSON output
 
 `obrussa check --format json` prints the result as one line of JSON instead of text, e.g. to filter the findings or to pass them to an AI agent. The exit codes are the same as for the text output, and errors (exit code 2) are written to the standard error as text.
 
 ```json
-{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 - `testMethods`: the number of test methods
 - `suppressed`: the number of suppressed findings
 - `disabled`: the checks turned off by `disabledChecks`
+- `disabledByProject`: the checks turned off by `projects.*.disabledChecks`, by project
 - `findings`: the findings, in the same order as the text output. `kind` is the check name, `file` is the path relative to the root, `line` is the line number and `message` is the same text as in the text output
 
 ## Install
@@ -88,10 +89,11 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
   "ignoreProjects": ["MyLib.Package"],
-  "disabledChecks": ["PublicTypeUntested"],
+  "disabledChecks": ["ConditionalLogic"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
-    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
+    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] },
+    "MyLib.Data": { "disabledChecks": ["PublicTypeUntested"] }
   }
 }
 ```
@@ -106,6 +108,9 @@ Put `obrussa.json` at the repository root. Every property is optional. Unknown p
 | `projects` | none | Settings that differ from the defaults, by csproj name |
 | `projects.*.testDir` | `<name>.Tests` | Directory of the test project to run Stryker in (relative to `tests`) |
 | `projects.*.testProjects` | none | Test projects to pass to Stryker (relative to `testDir`) |
+| `projects.*.disabledChecks` | none | Static checks that are not run on the files of the project, in addition to `disabledChecks` (see below) |
+
+A file in `src` belongs to the csproj in its nearest directory. A file in `tests` belongs to the projects whose `testDir` contains it; when several projects share a `testDir`, a check is turned off there only if all of them disable it. A file that belongs to no project follows only `disabledChecks`.
 
 The measured projects are every csproj under `src` except those listed in `ignoreProjects`. So a project you add is checked even if you forget to configure it.
 

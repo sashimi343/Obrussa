@@ -51,19 +51,20 @@ public void Parses_an_empty_file() => Parser.Parse("");
 
 `DiagnosticUntested`、`NoDiagnosticCaseUntested`、`CodeFixUntested`、`PublicTypeUntested` は `src` 側のファイルで報告されるため、抑制コメントも `src` 側に書く。誤検知を見つけたら、Issue でも報告してほしい。
 
-プロジェクトとして採用しないチェックは、コメントではなく `obrussa.json` の `disabledChecks` で丸ごと無効にできる（[設定](#設定)を参照）。無効にしたチェックは出力の最後の行に `disabled: ...` として表示する。
+プロジェクトとして採用しないチェックは、コメントではなく `obrussa.json` の `disabledChecks` で丸ごと無効にできる（[設定](#設定)を参照）。一部のプロジェクトだけで無効にしたいときは、代わりに `projects.*.disabledChecks` を使う。たとえば、型をユースケースのテストを通してテストしているデータアクセス層のプロジェクトで `PublicTypeUntested` を無効にする場合だ。無効にしたチェックは出力の最後の行に `disabled: FixedDelay; MyLib.Data: PublicTypeUntested` のように表示する。
 
 ### JSON 出力
 
 `obrussa check --format json` を使うと、結果をテキストではなく 1 行の JSON で出力する。指摘を絞り込んだり、AI エージェントに渡したりするときに使う。終了コードはテキスト出力と同じで、エラー（終了コード 2）はテキストで標準エラー出力に書く。
 
 ```json
-{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 - `testMethods`: テストメソッドの数
 - `suppressed`: 抑制した指摘の件数
 - `disabled`: `disabledChecks` で無効にしたチェック
+- `disabledByProject`: `projects.*.disabledChecks` で無効にしたチェック（プロジェクトごと）
 - `findings`: 指摘の一覧。並び順はテキスト出力と同じ。`kind` はチェック名、`file` はルートからの相対パス、`line` は行番号、`message` はテキスト出力と同じ文字列
 
 ## インストール
@@ -88,10 +89,11 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
   "diagnosticIdPattern": "^ABC\\d+$",
   "defaults": { "branchCoverage": 80, "mutationScore": 70 },
   "ignoreProjects": ["MyLib.Package"],
-  "disabledChecks": ["PublicTypeUntested"],
+  "disabledChecks": ["ConditionalLogic"],
   "projects": {
     "MyLib.CodeFixes": { "testDir": "MyLib.Analyzers.Tests", "branchCoverage": 70, "mutationScore": 60 },
-    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] }
+    "MyLib.Web": { "testProjects": ["MyLib.Web.Tests.csproj", "../MyLib.Integration.Tests/MyLib.Integration.Tests.csproj"] },
+    "MyLib.Data": { "disabledChecks": ["PublicTypeUntested"] }
   }
 }
 ```
@@ -106,6 +108,9 @@ dotnet tool exec Sashimi343.Obrussa -- check   # インストールせずに1回
 | `projects` | なし | 既定と異なる設定（csproj 名ごと） |
 | `projects.*.testDir` | `<name>.Tests` | Stryker を実行するテストプロジェクトのディレクトリ（`tests` からの相対パス） |
 | `projects.*.testProjects` | なし | Stryker に渡すテストプロジェクト（`testDir` からの相対パス） |
+| `projects.*.disabledChecks` | なし | そのプロジェクトのファイルで実行しない静的チェック。`disabledChecks` に追加される（下記を参照） |
+
+`src` 側のファイルは、最も近いディレクトリにある csproj のプロジェクトに属する。`tests` 側のファイルは、そのファイルを含む `testDir` を持つプロジェクトに属する。複数のプロジェクトが同じ `testDir` を共有している場合は、そのすべてで無効になっているチェックだけを無効にする。どのプロジェクトにも属さないファイルには `disabledChecks` だけが効く。
 
 計測の対象は `src` 配下のすべての csproj から `ignoreProjects` に書いたものを除いたもの。そのため、プロジェクトを追加したときに設定を忘れても、検査から漏れない。
 
