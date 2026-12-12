@@ -165,6 +165,18 @@ mutation:
 
 `project` の matrix は `obrussa matrix` を使えば `obrussa.json` から作れる。
 
+## バージョン番号の方針
+
+Obrussa は [セマンティック バージョニング](https://semver.org/lang/ja/) に従う。チェックの追加などがあると、リポジトリを何も変えていなくても、ツールを新しいバージョンにするだけで CI が落ちることがある。そうした更新かどうかは、バージョン番号で判断できる。
+
+| バージョン | 変更内容 |
+|---|---|
+| major | 互換性のない変更。対象はチェック名、`obrussa.json` のプロパティと既定値、終了コード、コマンドライン引数、JSON 出力、`obrussa matrix` の出力、action の入力と出力 |
+| minor | チェックの追加、見逃しを減らすチェックの改善、互換性のある機能追加。更新すると CI が落ちることがある |
+| patch | 誤検知の修正など、指摘が増えないバグ修正 |
+
+action はそのコミットに書かれたバージョンのツールをインストールする（[GitHub Actions](#github-actions) を参照）。そのため、action を commit SHA で固定すれば、ツールのバージョンも固定される。新しいバージョンにするときは SHA を更新する。action がツールの知らない引数を渡すことがあるため、`version` 入力で action と違うバージョンのツールを入れるのは避ける。
+
 ## AI エージェント用のスキル
 
 [`plugins/obrussa/skills/obrussa`](plugins/obrussa/skills/obrussa) は、AI エージェントに次の作業を案内するスキル。
