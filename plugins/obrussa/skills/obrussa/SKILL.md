@@ -37,7 +37,7 @@ Use the thresholds agreed with the user. Without any, propose these (judged per 
 |---|---|---|
 | Branch coverage | 80% or more | dotnet-coverage + ReportGenerator + `obrussa coverage` (generated code excluded) |
 | Mutation score | 70% or more | Stryker.NET + `obrussa mutation` (equivalent and static mutants excluded; the score before the exclusions is shown too) |
-| Tests without assertion, Skip, fixed delays (Thread.Sleep / Task.Delay), tautological assertions on mocks | 0 | `obrussa check` |
+| Tests without assertion, Skip, fixed delays (Thread.Sleep / Task.Delay), conditional logic in tests, tautological assertions on mocks | 0 | `obrussa check` |
 | Untested public types, untested diagnostic IDs (if there are analyzers) | 0 | `obrussa check` |
 | Flaky tests | 0 | Run every test N times (default 10) |
 

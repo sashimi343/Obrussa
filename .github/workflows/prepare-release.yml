@@ -89,7 +89,7 @@ jobs:
           The CI (including \`scripts/Release.cs check --pr\`).
 
           ## Review points
-          - Whether the documentation (\`README.md\` / \`README.ja.md\`) covers the new features
+          - Whether the documentation (\`README.md\` / \`README.ja.md\` and \`docs/en\` / \`docs/ja\`) covers the new features
           - The [draft release notes]($release_url) (edit them before merging)
           EOF
           gh pr create --base main --head "$BRANCH" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
