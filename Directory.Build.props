@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
-    <VersionPrefix>1.1.0</VersionPrefix>
+    <VersionPrefix>1.1.1</VersionPrefix>
     <Authors>Kohei Kakimoto</Authors>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/sashimi343/Obrussa</RepositoryUrl>
