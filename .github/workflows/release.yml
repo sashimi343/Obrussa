@@ -97,8 +97,26 @@ jobs:
   finalize:
     needs: [check, publish]
     runs-on: ubuntu-latest
+    # If nuget.org takes longer, re-run this job: nothing is tagged before the package is available
+    timeout-minutes: 90
     permissions: {}
     steps:
+      # The actions install the tool of their commit from nuget.org, so the v* tags must not point to it
+      # before nuget.org serves the package (validation and indexing take a while after the push).
+      # dotnet tool install resolves versions through the flat container
+      - name: Wait for the package on nuget.org
+        run: |
+          url="https://api.nuget.org/v3-flatcontainer/sashimi343.obrussa/index.json"
+          version=$(echo "$VERSION" | tr '[:upper:]' '[:lower:]')
+          until curl -fsSL "$url" | jq -e --arg v "$version" '.versions | index($v)' > /dev/null; do
+            echo "Waiting for $VERSION on nuget.org..."
+            sleep 60
+          done
+          echo "$VERSION is available on nuget.org"
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+
+      # Create the token after the wait, because it expires in an hour.
       # Publishing the release creates its tag. The tag ruleset allows only this App (and admins) to create v* tags
       - uses: actions/create-github-app-token@v3
         id: app

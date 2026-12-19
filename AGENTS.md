@@ -111,4 +111,4 @@ claude plugin validate --strict plugins/obrussa
 
 ## Release
 
-Run the Prepare release workflow (`prepare-release.yml`) on main with the version (e.g. `0.2.0` or `0.2.0-preview.1`). It pushes `release/v<version>` with the version in `Directory.Build.props` and `plugins/obrussa/.claude-plugin/plugin.json`, creates a draft release and opens a pull request. Merging the pull request makes `release.yml` publish the package to NuGet and publish the draft release, which creates the `v<version>` tag.
+Run the Prepare release workflow (`prepare-release.yml`) on main with the version (e.g. `0.2.0` or `0.2.0-preview.1`). It pushes `release/v<version>` with the version in `Directory.Build.props` and `plugins/obrussa/.claude-plugin/plugin.json`, creates a draft release and opens a pull request. Merging the pull request makes `release.yml` publish the package to NuGet, wait until nuget.org serves it (the actions install the tool from there), and publish the draft release, which creates the `v<version>` tag and moves the major tag. If the wait times out, re-run the failed job.
