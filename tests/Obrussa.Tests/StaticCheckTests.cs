@@ -433,6 +433,11 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("[Obsolete]")]
     [InlineData("#if NET\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#else\n[ExcludeFromCodeCoverage]\n#endif")]
     [InlineData("#if !NET\n[ExcludeFromCodeCoverage]\n#else\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#endif")]
+    [InlineData("#if NET\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#endif\n#if !NET\n[ExcludeFromCodeCoverage]\n#endif")]
+    [InlineData("#if !NET\n[ExcludeFromCodeCoverage]\n#endif\n#if NET\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#endif")]
+    [InlineData("#if !NET\n[ExcludeFromCodeCoverage] class B { }\n#else\n[ExcludeFromCodeCoverage(Justification = \"x\")] class B { }\n#endif")]
+    [InlineData("/* Stryker disable all\n because x */")]
+    [InlineData("#if NET\n// Stryker disable all\nclass B { }\n#endif")]
     [InlineData("[ExcludeFromCodeCoverage\n#if NET\n(Justification = \"x\")\n#endif\n]")]
     [InlineData("// obrussa disable once ExclusionWithoutReason : no Justification on .NET Standard 2.0\n[ExcludeFromCodeCoverage]")]
     public void Accepts_an_exclusion_with_a_reason(string exclusion)

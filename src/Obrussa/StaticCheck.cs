@@ -303,7 +303,8 @@ internal static partial class StaticCheck
         var coverageExclusions = 0;
         foreach (var source in sources.Where(s => !testPaths.Contains(s.SyntaxTree.FilePath)))
         {
-            foreach (var comment in source.DescendantTrivia().Where(t => StrykerDisableWithoutReason().IsMatch(t.ToString())))
+            foreach (var comment in source.DescendantTrivia()
+                .Where(t => (t.IsKind(SyntaxKind.SingleLineCommentTrivia) || t.IsKind(SyntaxKind.MultiLineCommentTrivia)) && StrykerDisableWithoutReason().IsMatch(t.ToString())))
             {
                 AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.ToString());
             }
@@ -326,8 +327,9 @@ internal static partial class StaticCheck
         attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Justification")?.Expression is { } value
         && !(value is LiteralExpressionSyntax literal && string.IsNullOrWhiteSpace(literal.Token.Value as string));
 
-    // #if NET5_0_OR_GREATER with Justification, #else without it: no symbol is defined here, so the other branch is disabled text.
-    // Any Justification in the other branches counts, even one of another attribute
+    // #if NET5_0_OR_GREATER with Justification, #else (or #if !NET5_0_OR_GREATER) without it: no symbol is defined here, so the
+    // branch with it is disabled text, in another branch of the same #if or next to the attributes of the same declaration.
+    // Its ExcludeFromCodeCoverage is not compared with the declaration, so one for another declaration in the same #if counts too
     private static bool HasJustificationInOtherBranch(SyntaxNode file, AttributeSyntax attribute)
     {
         var span = attribute.Parent!.Span;
@@ -335,14 +337,20 @@ internal static partial class StaticCheck
             .Select(d => d.GetRelatedDirectives())
             .Select(d => TextSpan.FromBounds(d[0].SpanStart, d[^1].Span.End))
             .Where(b => b.OverlapsWith(span)).ToList();
-        return file.DescendantTrivia().Any(t => t.IsKind(SyntaxKind.DisabledTextTrivia) && branches.Any(b => b.Contains(t.Span)) && JustificationArgument().IsMatch(t.ToString()));
+        var declaration = attribute.Parent.Parent!;
+        var afterAttributes = declaration.ChildNodes().OfType<AttributeListSyntax>().Last().GetLastToken().GetNextToken(includeZeroWidth: true);
+        branches.Add(TextSpan.FromBounds(declaration.FullSpan.Start, afterAttributes.SpanStart));
+        return file.DescendantTrivia().Any(t => t.IsKind(SyntaxKind.DisabledTextTrivia)
+            && (branches.Any(b => b.Contains(t.Span)) && JustifiedExclusion().IsMatch(t.ToString())
+                || span.Contains(t.Span) && t.ToString().Contains("Justification", StringComparison.Ordinal)));
     }
 
-    [GeneratedRegex(@"\bJustification\s*=")]
-    private static partial Regex JustificationArgument();
+    [GeneratedRegex(@"\bExcludeFromCodeCoverage(?:Attribute)?\s*\(\s*Justification\s*=")]
+    private static partial Regex JustifiedExclusion();
 
-    // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>"
-    [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:]*(?::\s*)?(?:\*/)?$")]
+    // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>".
+    // Stryker ignores a comment of several lines
+    [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:\r\n]*(?::\s*)?(?:\*/)?$")]
     private static partial Regex StrykerDisableWithoutReason();
 
     private static string Relative(string root, SyntaxTree tree) => Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/');
