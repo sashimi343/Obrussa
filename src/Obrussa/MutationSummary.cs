@@ -3,18 +3,22 @@ using System.Text.Json;
 
 namespace Obrussa;
 
-internal sealed record MutationResult(string Name, string Report, int Killed, int Survived, int NoCoverage, int ConfigureAwait, int Static, double RawScore,
-    IReadOnlyDictionary<string, int> IgnoredByUser, int IgnoredByStryker, IReadOnlyList<string> Survivors)
+internal sealed record MutationResult(string Name, string Report, int Killed, int Survived, int NoCoverage, int ConfigureAwait, int Static, int RawKilled, int RawTotal,
+    IReadOnlyDictionary<string, int> IgnoredByUser, int IgnoredByStryker, bool AnyUnchanged, IReadOnlyList<string> Survivors)
 {
     public int Measured => Killed + Survived + NoCoverage;
 
     /// <summary>
     /// (Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage), without the excluded mutants.
     /// Without any mutant to measure: 0 when the user excluded some (nothing assures the quality), otherwise 100.
+    /// It is also 100 when "since" left out unchanged mutants: the user did not exclude everything.
     /// </summary>
-    public double Score => Percentage(Killed, Measured, IgnoredByUser.Count > 0);
+    public double Score => Percentage(Killed, Measured);
 
-    public static double Percentage(int killed, int total, bool excludedByUser) => total > 0 ? 100.0 * killed / total : excludedByUser ? 0 : 100;
+    /// <summary>The score as Stryker computes it.</summary>
+    public double RawScore => Percentage(RawKilled, RawTotal);
+
+    private double Percentage(int killed, int total) => total > 0 ? 100.0 * killed / total : IgnoredByUser.Count > 0 && !AnyUnchanged ? 0 : 100;
 }
 
 /// <summary>
@@ -93,6 +97,7 @@ internal static class MutationSummary
         var name = projectRoot is null ? Path.GetFileName(Path.GetDirectoryName(reportPath)) ?? reportPath : Path.GetFileName(projectRoot.TrimEnd('/', '\\'));
 
         int killed = 0, survived = 0, noCoverage = 0, configureAwait = 0, staticCount = 0, rawKilled = 0, rawTotal = 0, ignoredByStryker = 0;
+        var anyUnchanged = false;
         var ignoredByUser = new Dictionary<string, int>();
         var survivors = new List<string>();
         foreach (var file in report.GetProperty("files").EnumerateObject())
@@ -104,7 +109,9 @@ internal static class MutationSummary
                 var status = mutant.GetProperty("status").GetString();
                 if (status == "Ignored")
                 {
-                    if (UserExclusion(mutant.TryGetProperty("statusReason", out var reason) ? reason.GetString() : null) is { } exclusion)
+                    var statusReason = mutant.TryGetProperty("statusReason", out var reason) ? reason.GetString()?.Trim() : null;
+                    anyUnchanged |= statusReason is SinceFilter;
+                    if (UserExclusion(statusReason) is { } exclusion)
                     {
                         ignoredByUser[exclusion] = ignoredByUser.GetValueOrDefault(exclusion) + 1;
                     }
@@ -159,23 +166,23 @@ internal static class MutationSummary
             }
         }
 
-        var rawScore = MutationResult.Percentage(rawKilled, rawTotal, ignoredByUser.Count > 0);
-        return new MutationResult(name, reportPath, killed, survived, noCoverage, configureAwait, staticCount, rawScore, ignoredByUser, ignoredByStryker, survivors);
+        return new MutationResult(name, reportPath, killed, survived, noCoverage, configureAwait, staticCount, rawKilled, rawTotal, ignoredByUser, ignoredByStryker, anyUnchanged, survivors);
     }
+
+    private const string SinceFilter = "Removed by since filter";
 
     /// <summary>
     /// How the user excluded an ignored mutant, or null when Stryker left it out by itself (redundant, or unchanged with "since").
     /// The reason of a "Stryker disable" comment is reported as is, so every reason that is not Stryker's own is a comment.
     /// </summary>
-    private static string? UserExclusion(string? statusReason) => statusReason?.Trim() switch
+    private static string? UserExclusion(string? statusReason) => statusReason switch
     {
         "Removed by exclude from code coverage filter" => "[ExcludeFromCodeCoverage]",
         "Removed by mutate filter" => "mutate",
         "Removed by method filter" => "ignore-methods",
-        "Removed by mutation type filter" => "ignore-mutations",
+        "Removed by mutation type filter" or "Removed by linq expression filter" => "ignore-mutations",
         null or "" or "Ignored via code comment." => "comment without a reason",
-        "Mutant not changed compared to target commit" => null,
-        var filter when filter.StartsWith("Removed by ", StringComparison.Ordinal) && filter.EndsWith(" filter", StringComparison.Ordinal) => null,
+        "Removed by block already covered filter" or SinceFilter or "Removed by baseline filter" or "Result based on previous run" => null,
         var comment => $"comment \"{Truncate(comment, 50)}\"",
     };
 

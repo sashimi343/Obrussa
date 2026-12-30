@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Obrussa;
 
@@ -310,7 +311,7 @@ internal static partial class StaticCheck
                 .Where(a => a.Name.ToString().Split('.')[^1] is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
             {
                 coverageExclusions++;
-                if (!HasJustification(attribute))
+                if (!HasJustification(attribute) && !HasJustificationInOtherBranch(source, attribute))
                 {
                     Add("ExclusionWithoutReason", attribute, $"[{attribute}]");
                 }
@@ -324,6 +325,21 @@ internal static partial class StaticCheck
     private static bool HasJustification(AttributeSyntax attribute) =>
         attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Justification")?.Expression is { } value
         && !(value is LiteralExpressionSyntax literal && string.IsNullOrWhiteSpace(literal.Token.Value as string));
+
+    // #if NET5_0_OR_GREATER with Justification, #else without it: no symbol is defined here, so the other branch is disabled text.
+    // Any Justification in the other branches counts, even one of another attribute
+    private static bool HasJustificationInOtherBranch(SyntaxNode file, AttributeSyntax attribute)
+    {
+        var span = attribute.Parent!.Span;
+        var branches = file.DescendantNodes(descendIntoTrivia: true).OfType<IfDirectiveTriviaSyntax>()
+            .Select(d => d.GetRelatedDirectives())
+            .Select(d => TextSpan.FromBounds(d[0].SpanStart, d[^1].Span.End))
+            .Where(b => b.OverlapsWith(span)).ToList();
+        return file.DescendantTrivia().Any(t => t.IsKind(SyntaxKind.DisabledTextTrivia) && branches.Any(b => b.Contains(t.Span)) && JustificationArgument().IsMatch(t.ToString()));
+    }
+
+    [GeneratedRegex(@"\bJustification\s*=")]
+    private static partial Regex JustificationArgument();
 
     // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>"
     [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:]*(?::\s*)?(?:\*/)?$")]

@@ -86,6 +86,7 @@ public sealed class MutationSummaryTests : IDisposable
             Mutant("Ignored", 5, reason: "Removed by mutate filter"),
             Mutant("Ignored", 5, reason: "Removed by method filter"),
             Mutant("Ignored", 5, reason: "Removed by mutation type filter"),
+            Mutant("Ignored", 5, reason: "Removed by linq expression filter"),
             Mutant("Ignored", 5, reason: "Removed by exclude from code coverage filter"),
             Mutant("Ignored", 5, reason: "Ignored via code comment."),
             Mutant("Ignored", 5),
@@ -94,13 +95,15 @@ public sealed class MutationSummaryTests : IDisposable
             Mutant("Ignored", 5, reason: "Removed by the filter of the caller"),
             Mutant("Ignored", 5, reason: "Drops the filter"),
             Mutant("Ignored", 5, reason: "Removed by block already covered filter"),
-            Mutant("Ignored", 5, reason: "Mutant not changed compared to target commit"));
+            Mutant("Ignored", 5, reason: "Removed by since filter"),
+            Mutant("Ignored", 5, reason: "Removed by baseline filter"),
+            Mutant("Ignored", 5, reason: "Result based on previous run"));
 
         var (exitCode, output, _) = repo.Run("mutation", "r.json");
 
         Assert.Equal(0, exitCode);
         Assert.Equal(
-            $"Ignored 11: comment without a reason 3, mutate 2, [ExcludeFromCodeCoverage] 1, comment \"Drops the filter\" 1, comment \"Removed by the filter of the caller\" 1, comment \"{new string('x', 50)}\" 1, ignore-methods 1, ignore-mutations 1; by Stryker itself: 2",
+            $"Ignored 12: comment without a reason 3, ignore-mutations 2, mutate 2, [ExcludeFromCodeCoverage] 1, comment \"Drops the filter\" 1, comment \"Removed by the filter of the caller\" 1, comment \"{new string('x', 50)}\" 1, ignore-methods 1; by Stryker itself: 4",
             output.Split(Environment.NewLine)[2]);
         Assert.DoesNotContain("no mutants measured", output, StringComparison.Ordinal);
     }
@@ -115,6 +118,17 @@ public sealed class MutationSummaryTests : IDisposable
         Assert.Equal(1, exitCode);
         Assert.Contains("Score: 0.0% (before exclusions: 0.0%), threshold 70.0%: FAILED (no mutants measured)", output, StringComparison.Ordinal);
         Assert.Equal(0, repo.Run("mutation", "r.json", "--threshold", "0").ExitCode);
+    }
+
+    [Fact]
+    public void Passes_when_since_left_out_the_mutants_that_the_user_did_not_exclude()
+    {
+        Report("r.json", Mutant("Ignored", 5, reason: "logging only"), Mutant("Ignored", 5, reason: "Removed by since filter"), Mutant("Ignored", 5, reason: "Removed by block already covered filter"));
+
+        var (exitCode, output, _) = repo.Run("mutation", "r.json");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Score: 100.0% (before exclusions: 100.0%), threshold 70.0%: passed (no mutants measured)", output, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -169,7 +169,7 @@ obrussa mutation <mutation-report.json | directory>... [--threshold 70]
 - Survivors are listed with their source line; static ones are marked `(static)` (candidates to verify by hand).
 - The `Ignored` line counts the mutants excluded by comments, `[ExcludeFromCodeCoverage]` and Stryker options, by reason.
   Those `by Stryker itself` (redundant or unchanged mutants) are not a problem.
-- `(no mutants measured)`: 0% when the user excluded any mutant, otherwise 100%. Neither says anything about the tests; say so in the report.
+- `(no mutants measured)`: 0% when the user excluded any mutant (and `since` left out none), otherwise 100%. Neither says anything about the tests; say so in the report.
 - Exit code 1 when any score is below its threshold.
 
 Report both the score before and after the exclusions, and anything else excluded as equivalent or not measured

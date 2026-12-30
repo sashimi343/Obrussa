@@ -139,13 +139,13 @@ Mutants that Stryker.NET ignored are not in either score. Their number is shown 
 | `comment "<reason>"` | A `// Stryker disable` comment with that reason (cut to 50 characters) |
 | `comment without a reason` | A `// Stryker disable` comment without a reason |
 | `[ExcludeFromCodeCoverage]` | The attribute |
-| `mutate`, `ignore-methods`, `ignore-mutations` | The Stryker.NET option of that name |
+| `mutate`, `ignore-methods`, `ignore-mutations` | The Stryker.NET option of that name (`linq.*` included) |
 | `by Stryker itself` | No exclusion of yours: e.g. mutants that are redundant, or unchanged when run with `since` |
 
 When no mutant is left to measure, the score line ends with `(no mutants measured)`:
 
-- If you excluded any mutant in one of the ways above (other than `by Stryker itself`), the score is 0%, because nothing assures the quality. If that is intended, set the `mutationScore` of the project to `0`.
-- Otherwise (e.g. a project with only interfaces), the score is 100%.
+- If you excluded any mutant in one of the ways above (other than `by Stryker itself`), the score is 0%, because nothing assures the quality. If mutants were left out as unchanged by `since`, this does not apply. If that is intended, set the `mutationScore` of the project to `0`.
+- Otherwise (e.g. a project with only interfaces, or without changes under `since`), the score is 100%.
 
 The project of a report is the name of `projectRoot` in it (see [Measured projects](configuration.md#measured-projects)).
 

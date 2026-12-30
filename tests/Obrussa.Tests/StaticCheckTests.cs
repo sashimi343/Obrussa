@@ -413,11 +413,14 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute()]")]
     [InlineData("[ExcludeFromCodeCoverage(Justification = \" \")]")]
     [InlineData("[ExcludeFromCodeCoverage(Justification = null)]")]
+    [InlineData("[ExcludeFromCodeCoverage]\n#if NET\n[Obsolete]\n#endif")]
+    [InlineData("[ExcludeFromCodeCoverage]\n#if NET\n[Other(Justification = \"x\")]\n#endif")]
+    [InlineData("[ExcludeFromCodeCoverage]\n#if !NET\n[Obsolete]\n#else\n[Other]\n#endif")]
     public void Reports_an_exclusion_without_a_reason(string exclusion)
     {
         Test("[Fact] public void A() => Assert.True(true);").Write("src/Lib/A.cs", $"\n{exclusion}\ninternal class A {{ }}");
 
-        Assert.Equal([$"src/Lib/A.cs:2  {exclusion.TrimEnd()}"], Findings("ExclusionWithoutReason"));
+        Assert.Equal([$"src/Lib/A.cs:2  {exclusion.Split('\n')[0].TrimEnd()}"], Findings("ExclusionWithoutReason"));
     }
 
     [Theory]
@@ -428,6 +431,9 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("[ExcludeFromCodeCoverage(Justification = \"generated\")]")]
     [InlineData("[ExcludeFromCodeCoverage(Justification = Reasons.Generated)]")]
     [InlineData("[Obsolete]")]
+    [InlineData("#if NET\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#else\n[ExcludeFromCodeCoverage]\n#endif")]
+    [InlineData("#if !NET\n[ExcludeFromCodeCoverage]\n#else\n[ExcludeFromCodeCoverage(Justification = \"x\")]\n#endif")]
+    [InlineData("[ExcludeFromCodeCoverage\n#if NET\n(Justification = \"x\")\n#endif\n]")]
     [InlineData("// obrussa disable once ExclusionWithoutReason : no Justification on .NET Standard 2.0\n[ExcludeFromCodeCoverage]")]
     public void Accepts_an_exclusion_with_a_reason(string exclusion)
     {

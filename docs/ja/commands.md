@@ -139,13 +139,13 @@ Stryker.NET が無視した（Ignored の）ミュータントは、どちらの
 | `comment "<reason>"` | その理由を書いた `// Stryker disable` コメント（理由は 50 文字まで表示） |
 | `comment without a reason` | 理由のない `// Stryker disable` コメント |
 | `[ExcludeFromCodeCoverage]` | 属性 |
-| `mutate`、`ignore-methods`、`ignore-mutations` | その名前の Stryker.NET のオプション |
+| `mutate`、`ignore-methods`、`ignore-mutations` | その名前の Stryker.NET のオプション（`linq.*` も含む） |
 | `by Stryker itself` | 利用者による除外ではないもの。重複するミュータントや、`since` で実行したときに変更のないミュータントなど |
 
 計測するミュータントが 1 つも残らない場合は、スコアの行の末尾に `(no mutants measured)` と表示する。
 
-- 上の方法（`by Stryker itself` を除く）で除外したミュータントが 1 つでもあれば、品質を何も保証できないので、スコアは 0% になる。意図したものなら、そのプロジェクトの `mutationScore` を `0` にする
-- それ以外の場合（インターフェイスしかないプロジェクトなど）は、スコアは 100% になる
+- 上の方法（`by Stryker itself` を除く）で除外したミュータントが 1 つでもあれば、品質を何も保証できないので、スコアは 0% になる。ただし、`since` によって変更なしとして除かれたミュータントがある場合は除く。意図したものなら、そのプロジェクトの `mutationScore` を `0` にする
+- それ以外の場合（インターフェイスしかないプロジェクトや、`since` で変更のないプロジェクトなど）は、スコアは 100% になる
 
 レポートがどのプロジェクトのものかは、レポートにある `projectRoot` の名前で判断する（[計測するプロジェクト](configuration.md#計測するプロジェクト)を参照）。
 
