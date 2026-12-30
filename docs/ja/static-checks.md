@@ -25,6 +25,7 @@
 | [`NoDiagnosticCaseUntested`](#nodiagnosticcaseuntested) | `src` | 診断が出ないコードのテストがないアナライザ |
 | [`CodeFixUntested`](#codefixuntested) | `src` | どのテストからも参照されないコード修正プロバイダ |
 | [`PublicTypeUntested`](#publictypeuntested) | `src` | どのテストからも参照されない public 型 |
+| [`ExclusionWithoutReason`](#exclusionwithoutreason) | `src` | 理由のない、カバレッジやミューテーションテストからの除外 |
 
 「報告先」は、指摘が示すファイルのある場所。抑制コメントもこの場所のファイルに書く。
 
@@ -153,6 +154,25 @@ ID 以外の識別子を ID とみなさないように、[`obrussa.json`](confi
 - 入れ子の型、アナライザ、コード修正プロバイダは対象外
 
 あるプロジェクトをほかのプロジェクトのテストを通してだけテストしている場合（ユースケースのテストを通してテストするデータアクセス層など）は、[`obrussa.json`](configuration.md) の `projects.*.disabledChecks` でそのプロジェクトだけチェックを無効にする。
+
+### ExclusionWithoutReason
+
+計測から除外したコードは何にも検査されないので、除外する理由を書く必要がある。`src` 内の次のものを報告する。
+
+- `:` の後に理由のない `// Stryker disable` コメント（`/* */` で書いたものも含む）
+- `Justification` がないか、空の `[ExcludeFromCodeCoverage]` 属性
+
+```csharp
+// Stryker disable once all                      // ExclusionWithoutReason
+// Stryker disable once all : ログの文言は動作に影響しない
+
+[ExcludeFromCodeCoverage]                        // ExclusionWithoutReason
+[ExcludeFromCodeCoverage(Justification = "OS の API を呼ぶだけ")]
+```
+
+.NET Standard 2.0（Roslyn アナライザなど）と .NET Framework には `Justification` がない。その場合は[抑制コメント](#指摘の抑制)で `// obrussa disable once ExclusionWithoutReason : <reason>` のように理由を書く。
+
+設定ファイル（`stryker-config.json`、プロジェクトファイル、ReportGenerator のフィルター）での除外は報告しない。`tests` ディレクトリが `src` の中にある場合、その中のファイルは対象外。
 
 ## 指摘の抑制
 

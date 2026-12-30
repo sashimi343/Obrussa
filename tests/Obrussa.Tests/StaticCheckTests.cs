@@ -332,7 +332,7 @@ public sealed class StaticCheckTests : IDisposable
 
         Assert.Equal(1, exitCode);
         Assert.Equal("""
-            {"testMethods":3,"suppressed":1,"disabled":["Skipped"],"disabledByProject":{},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"},{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":5,"message":"SampleTests.C"},{"kind":"FixedDelay","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"System.Threading.Thread.Sleep"}]}
+            {"testMethods":3,"suppressed":1,"coverageExclusions":0,"disabled":["Skipped"],"disabledByProject":{},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"},{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":5,"message":"SampleTests.C"},{"kind":"FixedDelay","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"System.Threading.Thread.Sleep"}]}
             """, output.TrimEnd());
     }
 
@@ -344,7 +344,7 @@ public sealed class StaticCheckTests : IDisposable
         var (exitCode, output, _) = repo.Run("check", "--format", "json");
 
         Assert.Equal(0, exitCode);
-        Assert.Equal("""{"testMethods":1,"suppressed":0,"disabled":[],"disabledByProject":{},"findings":[]}""", output.TrimEnd());
+        Assert.Equal("""{"testMethods":1,"suppressed":0,"coverageExclusions":0,"disabled":[],"disabledByProject":{},"findings":[]}""", output.TrimEnd());
     }
 
     [Fact]
@@ -402,6 +402,55 @@ public sealed class StaticCheckTests : IDisposable
             .Write("tests/Lib.Tests/T.cs", "public class T { [Fact] public void A() => Assert.True(true); }");
 
         Assert.Empty(Findings("PublicTypeUntested"));
+    }
+
+    [Theory]
+    [InlineData("// Stryker disable all")]
+    [InlineData("//Stryker disable once Arithmetic,Equality :  ")]
+    [InlineData("/* Stryker disable once all */")]
+    [InlineData("/* Stryker disable all : */")]
+    [InlineData("[ExcludeFromCodeCoverage]")]
+    [InlineData("[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute()]")]
+    [InlineData("[ExcludeFromCodeCoverage(Justification = \" \")]")]
+    [InlineData("[ExcludeFromCodeCoverage(Justification = null)]")]
+    public void Reports_an_exclusion_without_a_reason(string exclusion)
+    {
+        Test("[Fact] public void A() => Assert.True(true);").Write("src/Lib/A.cs", $"\n{exclusion}\ninternal class A {{ }}");
+
+        Assert.Equal([$"src/Lib/A.cs:2  {exclusion.TrimEnd()}"], Findings("ExclusionWithoutReason"));
+    }
+
+    [Theory]
+    [InlineData("// Stryker disable once all : equivalent")]
+    [InlineData("/* Stryker disable all : equivalent */")]
+    [InlineData("// Stryker restore all")]
+    [InlineData("// See the docs: Stryker disable all")]
+    [InlineData("[ExcludeFromCodeCoverage(Justification = \"generated\")]")]
+    [InlineData("[ExcludeFromCodeCoverage(Justification = Reasons.Generated)]")]
+    [InlineData("[Obsolete]")]
+    [InlineData("// obrussa disable once ExclusionWithoutReason : no Justification on .NET Standard 2.0\n[ExcludeFromCodeCoverage]")]
+    public void Accepts_an_exclusion_with_a_reason(string exclusion)
+    {
+        Test("[Fact] public void A() => Assert.True(true);").Write("src/Lib/A.cs", $"{exclusion}\ninternal class A {{ }}");
+
+        Assert.Empty(Findings("ExclusionWithoutReason"));
+    }
+
+    [Fact]
+    public void Counts_the_coverage_exclusions_in_src_but_not_in_tests_inside_it()
+    {
+        repo.Write("src/A.cs", """
+                [assembly: ExcludeFromCodeCoverage]
+                internal class A { [Obsolete, ExcludeFromCodeCoverage(Justification = "x")] void M() { } }
+                """)
+            .Write("src/tests/T.cs", "[ExcludeFromCodeCoverage] internal class T { [Fact] public void A() => Assert.True(true); }")
+            .Write("obrussa.json", """{ "tests": "src/tests", "disabledChecks": ["ExclusionWithoutReason"] }""");
+
+        var (exitCode, output, _) = repo.Run("check");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("Test methods: 1, findings: 0, suppressed: 0, coverage exclusions: 2, disabled: ExclusionWithoutReason", output.TrimEnd());
+        Assert.Contains("\"coverageExclusions\":2", repo.Run("check", "--format", "json").Output, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -10,9 +10,10 @@ public sealed class MutationSummaryTests : IDisposable
 
     public void Dispose() => repo.Dispose();
 
-    private static object Mutant(string status, int line, string mutator = "Arithmetic mutation", int from = 1, int to = 2, bool isStatic = false, string replacement = "1 - 2") => new
+    private static object Mutant(string status, int line, string mutator = "Arithmetic mutation", int from = 1, int to = 2, bool isStatic = false, string replacement = "1 - 2", string? reason = null) => new
     {
         status,
+        statusReason = reason,
         mutatorName = mutator,
         replacement,
         @static = isStatic,
@@ -74,6 +75,57 @@ public sealed class MutationSummaryTests : IDisposable
         var result = MutationSummary.Summarize(Path.Combine(repo.Root, "r.json"));
 
         Assert.Equal((100, 100), (result.Score, result.RawScore));
+    }
+
+    [Fact]
+    public void Writes_the_ignored_mutants_by_reason_apart_from_those_ignored_by_Stryker()
+    {
+        Report("r.json",
+            Mutant("Killed", 5),
+            Mutant("Ignored", 5, reason: "Removed by mutate filter"),
+            Mutant("Ignored", 5, reason: "Removed by mutate filter"),
+            Mutant("Ignored", 5, reason: "Removed by method filter"),
+            Mutant("Ignored", 5, reason: "Removed by mutation type filter"),
+            Mutant("Ignored", 5, reason: "Removed by exclude from code coverage filter"),
+            Mutant("Ignored", 5, reason: "Ignored via code comment."),
+            Mutant("Ignored", 5),
+            Mutant("Ignored", 5, reason: " " + new string('x', 51)),
+            Mutant("Ignored", 5, reason: "Removed by the filter of the caller"),
+            Mutant("Ignored", 5, reason: "Drops the filter"),
+            Mutant("Ignored", 5, reason: "Removed by block already covered filter"),
+            Mutant("Ignored", 5, reason: "Mutant not changed compared to target commit"));
+
+        var (exitCode, output, _) = repo.Run("mutation", "r.json");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(
+            $"Ignored 10: comment without a reason 2, mutate 2, [ExcludeFromCodeCoverage] 1, comment \"Drops the filter\" 1, comment \"Removed by the filter of the caller\" 1, comment \"{new string('x', 50)}\" 1, ignore-methods 1, ignore-mutations 1; by Stryker itself: 2",
+            output.Split(Environment.NewLine)[2]);
+        Assert.DoesNotContain("no mutants measured", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Fails_when_the_user_excluded_every_mutant_unless_the_threshold_is_0()
+    {
+        Report("r.json", Mutant("Ignored", 5, reason: "Removed by mutate filter"), ConfigureAwaitMutant);
+
+        var (exitCode, output, _) = repo.Run("mutation", "r.json");
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Score: 0.0% (before exclusions: 0.0%), threshold 70.0%: FAILED (no mutants measured)", output, StringComparison.Ordinal);
+        Assert.Equal(0, repo.Run("mutation", "r.json", "--threshold", "0").ExitCode);
+    }
+
+    [Fact]
+    public void Passes_when_only_Stryker_or_Obrussa_left_out_the_mutants()
+    {
+        Report("r.json", Mutant("Ignored", 5, reason: "Removed by block already covered filter"), Mutant("Killed", 4, isStatic: true));
+
+        var (exitCode, output, _) = repo.Run("mutation", "r.json");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("Ignored 0; by Stryker itself: 1", output, StringComparison.Ordinal);
+        Assert.Contains("Score: 100.0% (before exclusions: 100.0%), threshold 70.0%: passed (no mutants measured)", output, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -25,6 +25,7 @@ If you find a false positive, please also report it as an issue.
 | [`NoDiagnosticCaseUntested`](#nodiagnosticcaseuntested) | `src` | Analyzers without a test of code that raises no diagnostic |
 | [`CodeFixUntested`](#codefixuntested) | `src` | Code fix providers that no test references |
 | [`PublicTypeUntested`](#publictypeuntested) | `src` | Public types that no test references |
+| [`ExclusionWithoutReason`](#exclusionwithoutreason) | `src` | Exclusions from the coverage or the mutation testing without a reason |
 
 "Reported in" is where the finding points to, and so where its suppression comment goes.
 
@@ -150,6 +151,25 @@ Public top-level types in `src` (classes, records, structs, interfaces and enums
 - Nested types, analyzers and code fix providers are skipped.
 
 If a project is tested only through another project's tests (e.g. a data access layer tested through the use case tests), turn the check off for that project with `projects.*.disabledChecks` in [`obrussa.json`](configuration.md).
+
+### ExclusionWithoutReason
+
+Code excluded from the measurements is not checked by anything, so the exclusion must say why. These are reported in `src`:
+
+- `// Stryker disable` comments (also in `/* */`) without a reason after `:`
+- `[ExcludeFromCodeCoverage]` attributes without `Justification`, or with an empty one
+
+```csharp
+// Stryker disable once all                      // ExclusionWithoutReason
+// Stryker disable once all : the log message is not part of the behavior
+
+[ExcludeFromCodeCoverage]                        // ExclusionWithoutReason
+[ExcludeFromCodeCoverage(Justification = "thin wrapper of the OS API")]
+```
+
+`Justification` does not exist on .NET Standard 2.0 (e.g. Roslyn analyzers) and .NET Framework. There, write the reason in a [suppression comment](#suppressing-findings): `// obrussa disable once ExclusionWithoutReason : <reason>`.
+
+Exclusions in configuration files (`stryker-config.json`, project files, ReportGenerator filters) are not reported. If the `tests` directory is inside `src`, the files in it are skipped.
 
 ## Suppressing findings
 

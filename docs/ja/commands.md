@@ -50,14 +50,14 @@ obrussa check [--src <dir>] [--tests <dir>] [--diagnostic-id-pattern <regex>] [-
 ### テキスト出力
 
 指摘をチェックごとにまとめて出力する。各行には、ルートからの相対パス、行番号、検出した内容が並ぶ。
-最終行にはテストメソッドの数、指摘の数、抑制した指摘の数を表示する。[無効にしたチェック](static-checks.md#チェックの無効化)があれば、それも表示する。
+最終行にはテストメソッドの数、指摘の数、抑制した指摘の数を表示する。`src` 内の `[ExcludeFromCodeCoverage]` 属性の数（`coverage exclusions`）と[無効にしたチェック](static-checks.md#チェックの無効化)も、あれば表示する。
 
 ```
 ## NoAssertion (1)
   tests/MyLib.Tests/ParserTests.cs:12  ParserTests.Parses_a_number
 ## FixedDelay (1)
   tests/MyLib.Tests/ServiceTests.cs:30  Task.Delay
-Test methods: 42, findings: 2, suppressed: 1, disabled: FixedDelay; MyLib.Data: PublicTypeUntested
+Test methods: 42, findings: 2, suppressed: 1, coverage exclusions: 3, disabled: FixedDelay; MyLib.Data: PublicTypeUntested
 ```
 
 ### JSON 出力
@@ -65,13 +65,14 @@ Test methods: 42, findings: 2, suppressed: 1, disabled: FixedDelay; MyLib.Data: 
 `--format json` を指定すると、結果を 1 行の JSON で出力する。指摘を絞り込むときや、AI エージェントに渡すときに使う。終了コードはテキスト出力と同じ。エラー（終了コード 2）はテキストで標準エラーに出力する。
 
 ```json
-{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"coverageExclusions":0,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 | プロパティ | 意味 |
 |---|---|
 | `testMethods` | テストメソッドの数 |
 | `suppressed` | 抑制した指摘の数 |
+| `coverageExclusions` | `src` 内の `[ExcludeFromCodeCoverage]` 属性の数。理由の有無は問わない |
 | `disabled` | `disabledChecks` で無効にしたチェック |
 | `disabledByProject` | `projects.*.disabledChecks` で無効にしたチェック（プロジェクトごと） |
 | `findings` | 指摘の一覧。順序はテキスト出力と同じ |
@@ -91,6 +92,7 @@ obrussa coverage <Summary.json>
 
 - レポートにない計測対象のプロジェクトは不合格になる。新しく追加したプロジェクトが検査から漏れないようにするため
 - 分岐のないアセンブリは 100% とみなす
+- `[ExcludeFromCodeCoverage]` や ReportGenerator のフィルターで除外したコードはレポートに含まれないので、その量はここには表示されない。属性の数は `obrussa check` が表示する
 
 コンパイラの最適化で分岐が消えないように、入力は Debug ビルドから作る。
 
@@ -129,6 +131,22 @@ Stryker.NET の JSON レポートごとに、ミューテーションスコア�
 - static 初期化子など、static なコンテキストにあるもの。Stryker.NET はこれらの変異を有効にできない。生き残ったものは `(static)` を付けて一覧に出すので、手で変異を加えて確かめる
 
 除外する前のスコア（Stryker.NET 自身が計算するスコア）も表示する。
+
+Stryker.NET が無視した（Ignored の）ミュータントは、どちらのスコアにも含まれない。その数は、除外の方法ごとに `Ignored` の行に表示する。
+
+| 表示 | 除外の方法 |
+|---|---|
+| `comment "<reason>"` | その理由を書いた `// Stryker disable` コメント（理由は 50 文字まで表示） |
+| `comment without a reason` | 理由のない `// Stryker disable` コメント |
+| `[ExcludeFromCodeCoverage]` | 属性 |
+| `mutate`、`ignore-methods`、`ignore-mutations` | その名前の Stryker.NET のオプション |
+| `by Stryker itself` | 利用者による除外ではないもの。重複するミュータントや、`since` で実行したときに変更のないミュータントなど |
+
+計測するミュータントが 1 つも残らない場合は、スコアの行の末尾に `(no mutants measured)` と表示する。
+
+- 上の方法（`by Stryker itself` を除く）で除外したミュータントが 1 つでもあれば、品質を何も保証できないので、スコアは 0% になる。意図したものなら、そのプロジェクトの `mutationScore` を `0` にする
+- それ以外の場合（インターフェイスしかないプロジェクトなど）は、スコアは 100% になる
+
 レポートがどのプロジェクトのものかは、レポートにある `projectRoot` の名前で判断する（[計測するプロジェクト](configuration.md#計測するプロジェクト)を参照）。
 
 出力は次のようになる。スコアの後に、生き残ったミュータントが並ぶ。
@@ -136,6 +154,7 @@ Stryker.NET の JSON レポートごとに、ミューテーションスコア�
 ```
 == MyLib (tests/MyLib.Tests/StrykerOutput/2026-01-01.12-00-00/reports/mutation-report.json)
 Killed 120, Survived 10, NoCoverage 5; excluded: ConfigureAwait equivalents 3, static 1
+Ignored 8: mutate 6, comment "logging only" 2; by Stryker itself: 14
 Score: 88.9% (before exclusions: 87.1%), threshold 70.0%: passed
   [Survived] Parser.cs:42 Equality mutation -> '<=' | if (index < length)
 ```
