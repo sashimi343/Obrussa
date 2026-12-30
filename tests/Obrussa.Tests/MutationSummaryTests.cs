@@ -89,6 +89,7 @@ public sealed class MutationSummaryTests : IDisposable
             Mutant("Ignored", 5, reason: "Removed by exclude from code coverage filter"),
             Mutant("Ignored", 5, reason: "Ignored via code comment."),
             Mutant("Ignored", 5),
+            Mutant("Ignored", 5, reason: " "),
             Mutant("Ignored", 5, reason: " " + new string('x', 51)),
             Mutant("Ignored", 5, reason: "Removed by the filter of the caller"),
             Mutant("Ignored", 5, reason: "Drops the filter"),
@@ -99,7 +100,7 @@ public sealed class MutationSummaryTests : IDisposable
 
         Assert.Equal(0, exitCode);
         Assert.Equal(
-            $"Ignored 10: comment without a reason 2, mutate 2, [ExcludeFromCodeCoverage] 1, comment \"Drops the filter\" 1, comment \"Removed by the filter of the caller\" 1, comment \"{new string('x', 50)}\" 1, ignore-methods 1, ignore-mutations 1; by Stryker itself: 2",
+            $"Ignored 11: comment without a reason 3, mutate 2, [ExcludeFromCodeCoverage] 1, comment \"Drops the filter\" 1, comment \"Removed by the filter of the caller\" 1, comment \"{new string('x', 50)}\" 1, ignore-methods 1, ignore-mutations 1; by Stryker itself: 2",
             output.Split(Environment.NewLine)[2]);
         Assert.DoesNotContain("no mutants measured", output, StringComparison.Ordinal);
     }
