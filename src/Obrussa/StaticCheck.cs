@@ -158,9 +158,10 @@ internal static partial class StaticCheck
         var suppressions = tests.Concat(sources).DistinctBy(r => r.SyntaxTree.FilePath).ToDictionary(r => r.SyntaxTree.FilePath, r => Suppressions(root, r));
         var suppressed = 0;
 
-        void Add(string kind, SyntaxNode n, string what) => AddAt(kind, n.GetLocation(), what);
+        void Add(string kind, SyntaxNode n, string what) => AddAt(kind, n.GetLocation(), n.GetLocation(), what);
 
-        void AddAt(string kind, Location location, string what)
+        // code: the code that the finding is about, for "disable once" (a finding on a comment is not on a line of code)
+        void AddAt(string kind, Location location, Location code, string what)
         {
             var tree = location.SourceTree!;
             if (isDisabled(kind, tree.FilePath))
@@ -169,7 +170,8 @@ internal static partial class StaticCheck
             }
 
             var line = location.GetLineSpan().StartLinePosition.Line + 1;
-            if (suppressions[tree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && s.From <= line && line <= s.To))
+            var codeLine = code.GetLineSpan().StartLinePosition.Line + 1;
+            if (suppressions[tree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && (s.From <= line && line <= s.To || s.From == codeLine && s.To == codeLine)))
             {
                 suppressed++;
                 return;
@@ -306,7 +308,7 @@ internal static partial class StaticCheck
             foreach (var comment in source.DescendantTrivia()
                 .Where(t => (t.IsKind(SyntaxKind.SingleLineCommentTrivia) || t.IsKind(SyntaxKind.MultiLineCommentTrivia)) && StrykerDisableWithoutReason().IsMatch(t.ToString())))
             {
-                AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.ToString());
+                AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.Token.GetLocation(), comment.ToString());
             }
             foreach (var attribute in source.DescendantNodes().OfType<AttributeSyntax>()
                 .Where(a => a.Name.ToString().Split('.')[^1] is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))

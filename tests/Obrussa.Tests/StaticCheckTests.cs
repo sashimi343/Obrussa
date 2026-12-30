@@ -439,6 +439,7 @@ public sealed class StaticCheckTests : IDisposable
     [InlineData("/* Stryker disable all\n because x */")]
     [InlineData("#if NET\n// Stryker disable all\nclass B { }\n#endif")]
     [InlineData("[ExcludeFromCodeCoverage\n#if NET\n(Justification = \"x\")\n#endif\n]")]
+    [InlineData("// obrussa disable once ExclusionWithoutReason : why\n// Stryker disable all")]
     [InlineData("// obrussa disable once ExclusionWithoutReason : no Justification on .NET Standard 2.0\n[ExcludeFromCodeCoverage]")]
     public void Accepts_an_exclusion_with_a_reason(string exclusion)
     {
