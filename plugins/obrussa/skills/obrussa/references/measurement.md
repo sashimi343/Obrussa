@@ -101,9 +101,9 @@ for fn in sorted(hits):
 obrussa check [--root <dir>] [--src <dir>] [--tests <dir>] [--diagnostic-id-pattern <regex>] [--format <text|json>]
 ```
 
-- `--format json` prints one line of JSON (`testMethods`, `suppressed`, `disabled`, `disabledByProject`, `findings` with `kind`, `file`, `line`, `message`), which is easier to filter than the text.
+- `--format json` prints one line of JSON (`testMethods`, `suppressed`, `coverageExclusions`, `disabled`, `disabledByProject`, `findings` with `kind`, `file`, `line`, `message`), which is easier to filter than the text.
 - The checks: `NoAssertion`, `FixedDelay`, `ConditionalLogic`, `Skipped`, `TautologicalAssertion` (reported in tests) and
-  `DiagnosticUntested`, `NoDiagnosticCaseUntested`, `CodeFixUntested`, `PublicTypeUntested` (reported in src).
+  `DiagnosticUntested`, `NoDiagnosticCaseUntested`, `CodeFixUntested`, `PublicTypeUntested`, `ExclusionWithoutReason` (reported in src).
   What each one finds and skips: [static checks](https://github.com/sashimi343/Obrussa/blob/main/docs/en/static-checks.md).
 - Defaults come from `obrussa.json` (`src`, `tests`, `diagnosticIdPattern`). Narrowing the pattern to the project's prefix reduces false positives.
 - Exit code 0 (no finding) / 1 (findings) / 2 (invalid input, e.g. a missing directory). No build needed.
@@ -167,6 +167,9 @@ obrussa mutation <mutation-report.json | directory>... [--threshold 70]
   The score before the exclusions (Stryker's own value) is shown too.
 - The project is named after Stryker's `projectRoot` directory; its threshold is the `mutationScore` in `obrussa.json`, unless `--threshold` is given.
 - Survivors are listed with their source line; static ones are marked `(static)` (candidates to verify by hand).
+- The `Ignored` line counts the mutants excluded by comments, `[ExcludeFromCodeCoverage]` and Stryker options, by reason.
+  Those `by Stryker itself` (redundant or unchanged mutants) are not a problem.
+- `(no mutants measured)`: 0% when the user excluded any mutant (and `since` left out none), otherwise 100%. Neither says anything about the tests; say so in the report.
 - Exit code 1 when any score is below its threshold.
 
 Report both the score before and after the exclusions, and anything else excluded as equivalent or not measured

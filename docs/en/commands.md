@@ -50,14 +50,14 @@ Runs the [static checks](static-checks.md) on the source files under `src` and `
 ### Text output
 
 The findings are grouped by check. Each line has the path relative to the root, the line number and what was found.
-The last line shows the number of test methods, findings and suppressed findings, and the [disabled checks](static-checks.md#turning-off-checks) if any.
+The last line shows the number of test methods, findings and suppressed findings. If there are any, it also shows the number of `[ExcludeFromCodeCoverage]` attributes in `src` (`coverage exclusions`) and the [disabled checks](static-checks.md#turning-off-checks).
 
 ```
 ## NoAssertion (1)
   tests/MyLib.Tests/ParserTests.cs:12  ParserTests.Parses_a_number
 ## FixedDelay (1)
   tests/MyLib.Tests/ServiceTests.cs:30  Task.Delay
-Test methods: 42, findings: 2, suppressed: 1, disabled: FixedDelay; MyLib.Data: PublicTypeUntested
+Test methods: 42, findings: 2, suppressed: 1, coverage exclusions: 3, disabled: FixedDelay; MyLib.Data: PublicTypeUntested
 ```
 
 ### JSON output
@@ -65,13 +65,14 @@ Test methods: 42, findings: 2, suppressed: 1, disabled: FixedDelay; MyLib.Data: 
 `--format json` prints the result as one line of JSON, e.g. to filter the findings or to pass them to an AI agent. The exit codes are the same as for the text output, and errors (exit code 2) are written to the standard error as text.
 
 ```json
-{"testMethods":3,"suppressed":1,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
+{"testMethods":3,"suppressed":1,"coverageExclusions":0,"disabled":["FixedDelay"],"disabledByProject":{"MyLib.Data":["PublicTypeUntested"]},"findings":[{"kind":"NoAssertion","file":"tests/Lib.Tests/SampleTests.cs","line":3,"message":"SampleTests.A"}]}
 ```
 
 | Property | Meaning |
 |---|---|
 | `testMethods` | The number of test methods |
 | `suppressed` | The number of suppressed findings |
+| `coverageExclusions` | The number of `[ExcludeFromCodeCoverage]` attributes in `src`, with or without a reason |
 | `disabled` | The checks turned off by `disabledChecks` |
 | `disabledByProject` | The checks turned off by `projects.*.disabledChecks`, by project |
 | `findings` | The findings, in the same order as the text output |
@@ -91,6 +92,7 @@ The input is the `Summary.json` that ReportGenerator writes with `-reporttypes:J
 
 - A measured project that is not in the report fails, so that a new project is not left out.
 - An assembly without branches counts as 100%.
+- Code excluded with `[ExcludeFromCodeCoverage]` or a ReportGenerator filter is not in the report, so its amount is not shown here. `obrussa check` shows the number of the attributes.
 
 Produce the input from a Debug build, so that the compiler does not optimize branches away:
 
@@ -129,6 +131,22 @@ The score is (Killed + Timeout) / (Killed + Timeout + Survived + NoCoverage). Th
 - Mutants in a static context, such as static initializers: Stryker.NET cannot activate them. Their survivors are listed with `(static)`; verify them by applying the mutation by hand.
 
 The score before the exclusions, which is Stryker.NET's own score, is shown as well.
+
+Mutants that Stryker.NET ignored are not in either score. Their number is shown in the `Ignored` line, by how they were excluded:
+
+| Shown as | Excluded by |
+|---|---|
+| `comment "<reason>"` | A `// Stryker disable` comment with that reason (cut to 50 characters) |
+| `comment without a reason` | A `// Stryker disable` comment without a reason |
+| `[ExcludeFromCodeCoverage]` | The attribute |
+| `mutate`, `ignore-methods`, `ignore-mutations` | The Stryker.NET option of that name (`linq.*` included) |
+| `by Stryker itself` | No exclusion of yours: e.g. mutants that are redundant, or unchanged when run with `since` |
+
+When no mutant is left to measure, the score line ends with `(no mutants measured)`:
+
+- If you excluded any mutant in one of the ways above (other than `by Stryker itself`), the score is 0%, because nothing assures the quality. If mutants were left out as unchanged by `since`, this does not apply. If that is intended, set the `mutationScore` of the project to `0`.
+- Otherwise (e.g. a project with only interfaces, or without changes under `since`), the score is 100%.
+
 The project of a report is the name of `projectRoot` in it (see [Measured projects](configuration.md#measured-projects)).
 
 Output (the surviving mutants follow the score):
@@ -136,6 +154,7 @@ Output (the surviving mutants follow the score):
 ```
 == MyLib (tests/MyLib.Tests/StrykerOutput/2026-01-01.12-00-00/reports/mutation-report.json)
 Killed 120, Survived 10, NoCoverage 5; excluded: ConfigureAwait equivalents 3, static 1
+Ignored 8: mutate 6, comment "logging only" 2; by Stryker itself: 14
 Score: 88.9% (before exclusions: 87.1%), threshold 70.0%: passed
   [Survived] Parser.cs:42 Equality mutation -> '<=' | if (index < length)
 ```

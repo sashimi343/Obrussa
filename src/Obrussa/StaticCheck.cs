@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Obrussa;
 
@@ -44,6 +45,7 @@ internal static partial class SourceFiles
 /// <item>CodeFixUntested: a CodeFixProvider whose name no test references</item>
 /// <item>PublicTypeUntested: a public top-level type in src that no test references by name
 /// (static classes / interfaces: by a method or property name; abstract bases with a derived type in src are skipped)</item>
+/// <item>ExclusionWithoutReason: a "Stryker disable" comment or an [ExcludeFromCodeCoverage] in src that does not say why</item>
 /// </list>
 /// Findings can be suppressed with comments; see <see cref="Suppressions"/>. Whole checks can be disabled in obrussa.json.
 /// </summary>
@@ -79,11 +81,11 @@ internal static partial class StaticCheck
 
         var byProject = new SortedDictionary<string, IReadOnlyList<string>>(
             config.Projects.Where(p => p.Value.DisabledChecks.Count > 0).ToDictionary(p => p.Key, p => p.Value.DisabledChecks), StringComparer.Ordinal);
-        var (findings, testCount, suppressed) = Analyze(root, src, tests, pattern, DisabledFor(config, byProject, src, tests));
+        var (findings, testCount, suppressed, coverageExclusions) = Analyze(root, src, tests, pattern, DisabledFor(config, byProject, src, tests));
         var groups = findings.GroupBy(f => f.Kind).ToList();
         if (format == "json")
         {
-            output.WriteLine(JsonSerializer.Serialize(new { testMethods = testCount, suppressed, disabled = config.DisabledChecks, disabledByProject = byProject, findings = groups.SelectMany(g => g) }));
+            output.WriteLine(JsonSerializer.Serialize(new { testMethods = testCount, suppressed, coverageExclusions, disabled = config.DisabledChecks, disabledByProject = byProject, findings = groups.SelectMany(g => g) }));
             return findings.Count == 0 ? Cli.Passed : Cli.Failed;
         }
 
@@ -97,7 +99,7 @@ internal static partial class StaticCheck
         }
         var disabledList = byProject.Select(p => $"{p.Key}: {string.Join(", ", p.Value)}").Prepend(string.Join(", ", config.DisabledChecks)).Where(d => d.Length > 0).ToList();
         var disabled = disabledList.Count > 0 ? $", disabled: {string.Join("; ", disabledList)}" : "";
-        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}{disabled}");
+        output.WriteLine($"Test methods: {testCount}, findings: {findings.Count}, suppressed: {suppressed}{(coverageExclusions > 0 ? $", coverage exclusions: {coverageExclusions}" : "")}{disabled}");
         return findings.Count == 0 ? Cli.Passed : Cli.Failed;
     }
 
@@ -147,7 +149,7 @@ internal static partial class StaticCheck
         };
     }
 
-    public static (List<Finding> Findings, int TestCount, int Suppressed) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, Func<string, string, bool> isDisabled)
+    public static (List<Finding> Findings, int TestCount, int Suppressed, int CoverageExclusions) Analyze(string root, string srcDir, string testsDir, Regex diagnosticId, Func<string, string, bool> isDisabled)
     {
         var tests = SourceFiles.Parse(testsDir);
         var sources = SourceFiles.Parse(srcDir);
@@ -156,20 +158,25 @@ internal static partial class StaticCheck
         var suppressions = tests.Concat(sources).DistinctBy(r => r.SyntaxTree.FilePath).ToDictionary(r => r.SyntaxTree.FilePath, r => Suppressions(root, r));
         var suppressed = 0;
 
-        void Add(string kind, SyntaxNode n, string what)
+        void Add(string kind, SyntaxNode n, string what) => AddAt(kind, n.GetLocation(), n.GetLocation(), what);
+
+        // code: the code that the finding is about, for "disable once" (a finding on a comment is not on a line of code)
+        void AddAt(string kind, Location location, Location code, string what)
         {
-            if (isDisabled(kind, n.SyntaxTree.FilePath))
+            var tree = location.SourceTree!;
+            if (isDisabled(kind, tree.FilePath))
             {
                 return;
             }
 
-            var line = n.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            if (suppressions[n.SyntaxTree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && s.From <= line && line <= s.To))
+            var line = location.GetLineSpan().StartLinePosition.Line + 1;
+            var codeLine = code.GetLineSpan().StartLinePosition.Line + 1;
+            if (suppressions[tree.FilePath].Any(s => (s.Kind == kind || s.Kind == "all") && (s.From <= line && line <= s.To || s.From == codeLine && s.To == codeLine)))
             {
                 suppressed++;
                 return;
             }
-            findings.Add(new(kind, Relative(root, n.SyntaxTree), line, what));
+            findings.Add(new(kind, Relative(root, tree), line, what));
         }
 
         // ---- per test method ----
@@ -293,16 +300,69 @@ internal static partial class StaticCheck
             }
         }
 
-        return (findings, testMethods.Count, suppressed);
+        // ---- exclusions from the measurements (not in the tests, when their directory is inside src) ----
+        var testPaths = tests.Select(t => t.SyntaxTree.FilePath).ToHashSet();
+        var coverageExclusions = 0;
+        foreach (var source in sources.Where(s => !testPaths.Contains(s.SyntaxTree.FilePath)))
+        {
+            foreach (var comment in source.DescendantTrivia()
+                .Where(t => (t.IsKind(SyntaxKind.SingleLineCommentTrivia) || t.IsKind(SyntaxKind.MultiLineCommentTrivia)) && StrykerDisableWithoutReason().IsMatch(t.ToString())))
+            {
+                AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.Token.GetLocation(), comment.ToString());
+            }
+            foreach (var attribute in source.DescendantNodes().OfType<AttributeSyntax>()
+                .Where(a => a.Name.GetLastToken().ValueText is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
+            {
+                coverageExclusions++;
+                if (!HasJustification(attribute) && !HasJustificationInOtherBranch(source, attribute))
+                {
+                    Add("ExclusionWithoutReason", attribute, $"[{attribute}]");
+                }
+            }
+        }
+
+        return (findings, testMethods.Count, suppressed, coverageExclusions);
     }
+
+    // a constant is taken as a reason; only an empty or null literal is not
+    private static bool HasJustification(AttributeSyntax attribute) =>
+        attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "Justification")?.Expression is { } value
+        && !(value is LiteralExpressionSyntax literal && string.IsNullOrWhiteSpace(literal.Token.Value as string));
+
+    // #if NET5_0_OR_GREATER with Justification, #else (or #if !NET5_0_OR_GREATER) without it: no symbol is defined here, so the
+    // branch with it is disabled text, in another branch of the same #if or next to the attributes of the same declaration.
+    // Its ExcludeFromCodeCoverage is not compared with the declaration, so one for another declaration in the same #if counts too
+    private static bool HasJustificationInOtherBranch(SyntaxNode file, AttributeSyntax attribute)
+    {
+        var span = attribute.Parent!.Span;
+        var branches = file.DescendantNodes(descendIntoTrivia: true).OfType<IfDirectiveTriviaSyntax>()
+            .Select(d => d.GetRelatedDirectives())
+            .Select(d => TextSpan.FromBounds(d[0].SpanStart, d[^1].Span.End))
+            .Where(b => b.OverlapsWith(span)).ToList();
+        var declaration = attribute.Parent.Parent!;
+        var afterAttributes = declaration.ChildNodes().OfType<AttributeListSyntax>().Last().GetLastToken().GetNextToken(includeZeroWidth: true);
+        branches.Add(TextSpan.FromBounds(declaration.FullSpan.Start, afterAttributes.SpanStart));
+        return file.DescendantTrivia().Any(t => t.IsKind(SyntaxKind.DisabledTextTrivia)
+            && (branches.Any(b => b.Contains(t.Span)) && JustifiedExclusion().IsMatch(t.ToString())
+                || span.Contains(t.Span) && t.ToString().Contains("Justification", StringComparison.Ordinal)));
+    }
+
+    // with the same condition on the value as HasJustification
+    [GeneratedRegex(@"\bExcludeFromCodeCoverage(?:Attribute)?\s*\(\s*@?Justification\s*=(?!\s*(?:@?""\s*""|null)\s*\))")]
+    private static partial Regex JustifiedExclusion();
+
+    // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>".
+    // Like Stryker, in any case; it ignores a comment of several lines
+    [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:\r\n]*(?::\s*)?(?:\*/)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex StrykerDisableWithoutReason();
 
     private static string Relative(string root, SyntaxTree tree) => Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/');
 
     public static readonly string[] Kinds =
-        ["NoAssertion", "FixedDelay", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested"];
+        ["NoAssertion", "FixedDelay", "ConditionalLogic", "Skipped", "TautologicalAssertion", "DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested", "ExclusionWithoutReason"];
 
     /// <summary>Checks reported in files under src (the others are reported in files under tests).</summary>
-    private static readonly string[] SrcKinds = ["DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested"];
+    private static readonly string[] SrcKinds = ["DiagnosticUntested", "NoDiagnosticCaseUntested", "CodeFixUntested", "PublicTypeUntested", "ExclusionWithoutReason"];
 
     /// <summary>
     /// Line ranges suppressed by comments, in the style of Stryker.NET:
