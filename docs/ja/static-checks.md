@@ -177,7 +177,7 @@ ID 以外の識別子を ID とみなさないように、[`obrussa.json`](confi
 
 - 設定ファイル（`stryker-config.json`、プロジェクトファイル、ReportGenerator のフィルター）での除外
 - `#if NET` の中など、シンボルを何も定義しないと `#if` で無効になるコードの中の除外。その中の属性は `coverage exclusions` の数にも入らない
-- 空の文字列リテラルと `null` 以外で書いた空の理由。`Justification = string.Empty` など
+- 空の文字列リテラルと `null` 以外で書いた空の理由（`Justification = string.Empty` など）と、属性の角括弧の中に挟んだ `#if` の中の空の理由
 - `tests` ディレクトリが `src` の中にある場合の、`tests` の中のファイル。`tests` と `src` が同じディレクトリだと、このチェックは何も報告せず、`coverage exclusions` も数えない
 
 ## 指摘の抑制

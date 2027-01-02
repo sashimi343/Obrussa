@@ -174,7 +174,7 @@ These are not reported:
 
 - Exclusions in configuration files (`stryker-config.json`, project files, ReportGenerator filters)
 - Exclusions in code that is disabled by `#if` when no symbol is defined, e.g. in `#if NET`. Their attributes are not in the number of `coverage exclusions` either
-- Empty reasons other than an empty string literal and `null`, e.g. `Justification = string.Empty`
+- Empty reasons other than an empty string literal and `null`, e.g. `Justification = string.Empty`, and any empty reason in an `#if` inside the brackets of the attribute
 - Files in the `tests` directory when it is inside `src`. If `tests` and `src` are the same directory, this check finds nothing and `coverage exclusions` is not counted
 
 ## Suppressing findings

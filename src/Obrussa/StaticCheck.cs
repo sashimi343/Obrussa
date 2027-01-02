@@ -311,7 +311,7 @@ internal static partial class StaticCheck
                 AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.Token.GetLocation(), comment.ToString());
             }
             foreach (var attribute in source.DescendantNodes().OfType<AttributeSyntax>()
-                .Where(a => a.Name.ToString().Split('.', ':')[^1] is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
+                .Where(a => a.Name.GetLastToken().ValueText is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
             {
                 coverageExclusions++;
                 if (!HasJustification(attribute) && !HasJustificationInOtherBranch(source, attribute))
@@ -326,7 +326,7 @@ internal static partial class StaticCheck
 
     // a constant is taken as a reason; only an empty or null literal is not
     private static bool HasJustification(AttributeSyntax attribute) =>
-        attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.Text == "Justification")?.Expression is { } value
+        attribute.ArgumentList?.Arguments.FirstOrDefault(a => a.NameEquals?.Name.Identifier.ValueText == "Justification")?.Expression is { } value
         && !(value is LiteralExpressionSyntax literal && string.IsNullOrWhiteSpace(literal.Token.Value as string));
 
     // #if NET5_0_OR_GREATER with Justification, #else (or #if !NET5_0_OR_GREATER) without it: no symbol is defined here, so the
@@ -347,7 +347,8 @@ internal static partial class StaticCheck
                 || span.Contains(t.Span) && t.ToString().Contains("Justification", StringComparison.Ordinal)));
     }
 
-    [GeneratedRegex(@"\bExcludeFromCodeCoverage(?:Attribute)?\s*\(\s*Justification\s*=")]
+    // with the same condition on the value as HasJustification
+    [GeneratedRegex(@"\bExcludeFromCodeCoverage(?:Attribute)?\s*\(\s*@?Justification\s*=(?!\s*(?:@?""\s*""|null)\s*\))")]
     private static partial Regex JustifiedExclusion();
 
     // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>".
