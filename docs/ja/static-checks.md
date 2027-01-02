@@ -173,7 +173,12 @@ ID 以外の識別子を ID とみなさないように、[`obrussa.json`](confi
 .NET Standard 2.0（Roslyn アナライザなど）と .NET Framework には `Justification` がない。その場合は[抑制コメント](#指摘の抑制)で `// obrussa disable once ExclusionWithoutReason : <reason>` のように理由を書く。
 同じ `#if` のほかの分岐か、同じ宣言の属性に並ぶ別の `#if` の中に `Justification` があれば、`Justification` のない属性は報告しない。
 
-設定ファイル（`stryker-config.json`、プロジェクトファイル、ReportGenerator のフィルター）での除外は報告しない。`tests` ディレクトリが `src` の中にある場合、その中のファイルは対象外。
+次のものは報告しない。
+
+- 設定ファイル（`stryker-config.json`、プロジェクトファイル、ReportGenerator のフィルター）での除外
+- `#if NET` の中など、シンボルを何も定義しないと `#if` で無効になるコードの中の除外。その中の属性は `coverage exclusions` の数にも入らない
+- 空の文字列リテラルと `null` 以外で書いた空の理由。`Justification = string.Empty` など
+- `tests` ディレクトリが `src` の中にある場合の、`tests` の中のファイル。`tests` と `src` が同じディレクトリだと、このチェックは何も報告せず、`coverage exclusions` も数えない
 
 ## 指摘の抑制
 

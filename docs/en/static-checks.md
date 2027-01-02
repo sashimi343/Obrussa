@@ -170,7 +170,12 @@ Code excluded from the measurements is not checked by anything, so the exclusion
 `Justification` does not exist on .NET Standard 2.0 (e.g. Roslyn analyzers) and .NET Framework. There, write the reason in a [suppression comment](#suppressing-findings): `// obrussa disable once ExclusionWithoutReason : <reason>`.
 An attribute without `Justification` is not reported when code excluded by `#if` has it, in another branch of the same `#if` or next to the attributes of the same declaration.
 
-Exclusions in configuration files (`stryker-config.json`, project files, ReportGenerator filters) are not reported. If the `tests` directory is inside `src`, the files in it are skipped.
+These are not reported:
+
+- Exclusions in configuration files (`stryker-config.json`, project files, ReportGenerator filters)
+- Exclusions in code that is disabled by `#if` when no symbol is defined, e.g. in `#if NET`. Their attributes are not in the number of `coverage exclusions` either
+- Empty reasons other than an empty string literal and `null`, e.g. `Justification = string.Empty`
+- Files in the `tests` directory when it is inside `src`. If `tests` and `src` are the same directory, this check finds nothing and `coverage exclusions` is not counted
 
 ## Suppressing findings
 

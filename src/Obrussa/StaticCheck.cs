@@ -311,7 +311,7 @@ internal static partial class StaticCheck
                 AddAt("ExclusionWithoutReason", comment.GetLocation(), comment.Token.GetLocation(), comment.ToString());
             }
             foreach (var attribute in source.DescendantNodes().OfType<AttributeSyntax>()
-                .Where(a => a.Name.ToString().Split('.')[^1] is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
+                .Where(a => a.Name.ToString().Split('.', ':')[^1] is "ExcludeFromCodeCoverage" or "ExcludeFromCodeCoverageAttribute"))
             {
                 coverageExclusions++;
                 if (!HasJustification(attribute) && !HasJustificationInOtherBranch(source, attribute))
@@ -351,8 +351,8 @@ internal static partial class StaticCheck
     private static partial Regex JustifiedExclusion();
 
     // "// Stryker disable [once] <mutators>" or the same in /* */, without ": <reason>".
-    // Stryker ignores a comment of several lines
-    [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:\r\n]*(?::\s*)?(?:\*/)?$")]
+    // Like Stryker, in any case; it ignores a comment of several lines
+    [GeneratedRegex(@"^(?://|/\*)\s*Stryker\s+disable\b[^:\r\n]*(?::\s*)?(?:\*/)?$", RegexOptions.IgnoreCase)]
     private static partial Regex StrykerDisableWithoutReason();
 
     private static string Relative(string root, SyntaxTree tree) => Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/');
